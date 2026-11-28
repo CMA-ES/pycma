@@ -349,6 +349,12 @@ def testranksum(data1, data2, **kwargs):
     len(data1) * len(data2) < 55000 else 'auto'``. Pass ``method='auto'`` when
     execution speed is an issue.
 
+    When given ``paired=True``, make a sign test by counting the signs of the
+    pairwise differences and use `scipy.stats.binomtest`. Equality is counted as
+    1/2. When the number of equalities is odd, one count is dropped. In contrast
+    to the Wilcoxon signed-rank test, this test does not require a symmetric
+    distribution of differences.
+
     The minimal data sizes to possibly get p < 1% two-sided are::
 
         import cma
@@ -366,6 +372,41 @@ def testranksum(data1, data2, **kwargs):
     The probabilities are exactly doubled with ``'alterative='less'`` passed as
     argument.
 
+    The paired test with ``2 x n`` data has a minimal two-sided p-value of ``2 /
+    2^n`` and can be more than ten times smaller than the unpaired test when
+    ``n >= 5``::
+
+        import cma
+
+        print('            p-value')
+        print('2 x n  unpaired  paired')
+        for n in [4, 5, 6, 8]:
+            a = list(range(n))
+            b = [ai + 0.5 for ai in a]
+            print('{0} + {0}'.format(n), end='')
+            for paired in [False, True]:
+                print('   {0:.4f}'.format(cma.s.testranksum(a, b, paired=paired)), end='')
+            print()
+
+                    p-value
+        2 x n  unpaired  paired
+        4 + 4   0.6857   0.1250
+        5 + 5   0.6905   0.0625
+        6 + 6   0.6991   0.0312
+        8 + 8   0.7209   0.0078
+  
+    Hence, the minimal data size for this paired p-value to possibly become
+    smaller than 5% or 1% is 6 or 8, respectively. The minimal unpaired p-value
+    (under full data separation, above code with ``b = [ai + 10 for ai in a]``)
+    is in these cases::
+
+                    p-value
+        2 x n  unpaired  paired
+        4 + 4   0.0286   0.1250
+        5 + 5   0.0079   0.0625
+        6 + 6   0.0022   0.0312
+        8 + 8   0.0002   0.0078    
+    
     Details: the above threshold for ``method='exact'`` can be changed by
     assigning `cma.utilities.math._testranksum_method_exact_threshold`.
 
@@ -377,6 +418,19 @@ def testranksum(data1, data2, **kwargs):
     except ImportError:
         _warnings.warn("Please 'pip install scipy' to run the statistical test")
         return
+    if kwargs.pop('paired', False):
+        if len(data1) != len(data2):
+            raise ValueError('``testranksum(data1, data2, paired=True)`` requires'
+                             ' ``len(data1) == len(data2)``, '
+                             '\nhowever lengths were {0} and {1}'
+                             .format(len(data1), len(data2)))
+        d = np.asarray(data1) - data2  # like wilcoxon
+        n = len(d)
+        n0 = sum(d == 0)
+        n1 = sum(d > 0) + int(n0 / 2)
+        if n0 % 2:  # n0 is odd
+            n -= 1
+        return float(scipy.stats.binomtest(n1, n, **kwargs).pvalue)
     exact = len(data1) * len(data2) < _testranksum_method_exact_threshold
     kwargs.setdefault('method', 'exact' if exact else 'auto')
     kwargs.setdefault('alternative', 'two-sided')
