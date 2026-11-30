@@ -524,6 +524,18 @@ class BoundTransform(BoundaryHandlerBase):
     def inverse(self, x, copy_if_changed=True):
         """inverse transform of ``x`` from the bounded domain.
 
+        The inverse uses the same bounds after transforming a shorter vector.
+
+        >>> import numpy as np
+        >>> from cma import BoundTransform
+        >>> bt = BoundTransform([[0, 1], [10, 11]])
+        >>> expected = bt.inverse([0, 11, 10])
+        >>> np.testing.assert_allclose(expected, [-0.05, 11.55, 10])
+        >>> np.testing.assert_allclose(bt.transform([0.25]), [0.25])
+        >>> actual = bt.inverse([0, 11, 10])
+        >>> np.testing.assert_allclose(actual, expected)
+        >>> np.testing.assert_allclose(bt.transform(actual), [0, 11, 10])
+
         """
         if self.bounds is None or (self.bounds[0] is None and
                                    self.bounds[1] is None):

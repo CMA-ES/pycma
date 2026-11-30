@@ -406,6 +406,15 @@ class BoxConstraintsLinQuadTransformation(BoxConstraintsTransformationBase):
         return y
     __call__.doc = BoxConstraintsTransformationBase.__doc__
     transform = __call__
+
+    def inverse(self, solution_in_phenotype, *args, **kwargs):
+        """Return the inverse transform of a solution within the bounds."""
+        if len(self._lb) < len(self.bounds):
+            # A shorter forward transform can truncate the explicit bounds.
+            self.initialize()
+        return super(BoxConstraintsLinQuadTransformation, self).inverse(
+            solution_in_phenotype, *args, **kwargs)
+
     def idx_infeasible(self, solution_genotype):
         """return indices of "infeasible" variables, that is,
         variables that do not directly map into the feasible domain such that
