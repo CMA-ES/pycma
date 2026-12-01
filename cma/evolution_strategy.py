@@ -1283,7 +1283,11 @@ class CMAEvolutionStrategy(interfaces.OOOptimizer):
             self.sp.weights.finalize_negative_weights(dimension, c1, cmu)
 
     def _sampler_learning_rates(self, sp=None, params=None, **params_kwargs):
-        """return `(c1, cmu)` scaled by `CMA_on`, `CMA_rankone`, `CMA_rankmu`."""
+        """return ``(c1, cmu)`` scaled by `CMA_on`, `CMA_rankone`, `CMA_rankmu`.
+
+        `params` take precedence over ``self.sm.parameters(**params_kwargs)``
+        take precedence over `sp`, and ``self.sp`` is the final fallback.
+        """
         if sp is None:
             sp = self.sp
         p = self.sm.parameters(**params_kwargs) if params is None else params
