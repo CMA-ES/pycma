@@ -200,6 +200,14 @@ def various_doctests():
     >>> assert res[1] < 1e-6
     >>> assert res[2] < 2000
 
+    Invariant path:
+
+    >>> import cma
+    >>> res = cma.fmin(cma.ff.elli, 3*[1], 1,
+    ...                {'CSA_invariant_path': True, 'verbose':-9})
+    >>> assert res[1] < 1e-6
+    >>> assert res[2] < 2000
+
     Testing `args` argument:
 
     >>> def maxcorr(m):
@@ -290,12 +298,17 @@ def various_doctests():
         ...            'minstd': 1e-4, 'maxiter': 400, 'verbose': -9,})
         >>> assert fun(es.mean) < 9e-3, (fun(es.mean), es.mean)  # observed 0.005362 in less than 1/2000
 
-    Test of elitism:
+    Test of elitism and pc_wo_h:
 
-        >>> import cma
-        >>> res = cma.fmin(cma.ff.rastrigin, 10 * [0.1], 2,
-        ...       {'CMA_elitist':'initial', 'ftarget':1e-3, 'verbose':-9})
-        >>> assert 'ftarget' in res[7]
+        >>> cma.options_parameters.CMAOptions._hsig = False
+        >>> cma.evolution_strategy._use_cc_for_pc_wo_h = True
+        >>> x, es = cma.fmin2(cma.ff.rastrigin, 5 * [0.1], 2,
+        ...      {'CMA_elitist':'initial', 'ftarget':1e-3, 'verbose':-9})
+        hsig=1
+        >>> assert 'ftarget' in es.stop(), es.stop()
+        >>> assert np.array_equal(es.pc, es.pc_wo_h), (es.pc, es.pc_wo_h)
+        >>> cma.options_parameters.CMAOptions._hsig = True  # assume these are the defaults
+        >>> cma.evolution_strategy._use_cc_for_pc_wo_h = False
 
     Test CMA_on option and similar:
 

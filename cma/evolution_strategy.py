@@ -283,6 +283,8 @@ _alleviate_conditioning_in_coordinates_condition = 1e8
 
 TPA_dimension = 300
 '''use TPA instead of CSA when dimension>=TPA_dimension'''
+_use_cc_for_pc_wo_h = False
+'''pc_wo_h uses by default adapt_sigma.cs because it usually replaces ps'''
 
 def _set_popsize_change_sigma_callback(es, old_mueff=None, **kwargs):
     """Default callback for `set_popsize` for changing `es.sigma` according
@@ -1598,6 +1600,8 @@ class CMAEvolutionStrategy(interfaces.OOOptimizer):
         self.countevals = max((0, opts['verb_append'])) \
             if not isinstance(opts['verb_append'], bool) else 0
         self.pc = np.zeros(N)
+        self.pc_wo_h = np.zeros(N)
+        '''path used for affine-invariant CSA'''
         self.pc2 = np.zeros(N)
         self.pc_neg = np.zeros(N)
         if 1 < 3:  # new version with class
@@ -3202,11 +3206,21 @@ class CMAEvolutionStrategy(interfaces.OOOptimizer):
         if _finalize_weights:
             sp.weights.finalize_negative_weights(self.N, c1, cmu, pos_def=not flg_diagonal)
 
+        # get learning rate for pc_wo_h
+        if not (_use_cc_for_pc_wo_h or self.adapt_sigma.is_initialized):
+            self.adapt_sigma.initialize(self)
+        _cs = cc if _use_cc_for_pc_wo_h else getattr(self.adapt_sigma, 'cs', None) or cc
+
         # now the real work can start
+        _pc_add = ((_cs * (2 - _cs) * self.sp.weights.mueff)**0.5 / self.sigma
+                        / cmean) * (self.mean - mold) / self.sigma_vec.scaling
+        # pc_wo_h can not move to CMAAdaptSigmaBase._update_ps as we sometimes do C *= fac
+        self.pc_wo_h *= 1 - _cs
+        self.pc_wo_h += _pc_add
 
         # _update_ps must be called before the distribution is changed,
-        # hsig() calls _update_ps
-        hsig = self.adapt_sigma.hsig(self)
+        # .hsig(self) calls ._update_ps first which uses pc_wo_h
+        hsig = self.adapt_sigma.hsig(self)  # compute and store the invariant path too
 
         if 11 < 3:
             # hsig = 1
@@ -3235,11 +3249,9 @@ class CMAEvolutionStrategy(interfaces.OOOptimizer):
         # hsiga = (1-hsig**2) * c1 * cc * (2-cc)  # to be removed in future
         c1a = c1 * (1 - (1 - hsig**2) * cc * (2 - cc))  # adjust for variance loss
 
-        self.pc = (1 - cc) * self.pc + hsig * (
-                    (cc * (2 - cc) * self.sp.weights.mueff)**0.5 / self.sigma
-                        / cmean) * (self.mean - mold) / self.sigma_vec.scaling
-        if self.opts['CSA_invariant_path']:
-            self._path_for_invariant_update = self.sm.transform_inverse(self.pc)
+        self.pc *= 1 - cc  # fade old information regardless
+        if hsig:  # otherwise make variance correction of C later
+            self.pc += _pc_add
         dd_params = self.sigma_vec.parameters(self.sp.weights.mueff,
                                         c1_factor=self.opts['CMA_rankone'],
                                         cmu_factor=self.opts['CMA_rankmu']
@@ -4036,6 +4048,7 @@ class CMAEvolutionStrategy(interfaces.OOOptimizer):
             factors = self.sm.to_correlation_matrix()
             self.sigma_vec *= factors
             self.pc /= factors
+            self.pc_wo_h /= factors
             # self.pc2 *= factors  # DD * sqrt(C) didn't change
             self._updateBDfromSM(self.sm)
             utils.print_message('\ncondition in coordinate system exceeded'
@@ -4084,6 +4097,7 @@ class CMAEvolutionStrategy(interfaces.OOOptimizer):
             tf_inv = self.sm.to_linear_transformation_inverse()
             tf = self.sm.to_linear_transformation(reset=True)
             self.pc = np.dot(tf_inv, self.pc)
+            self.pc_wo_h = np.dot(tf_inv, self.pc_wo_h)
             self.pc2 = np.dot(tf_inv, self.pc2 / self.sigma_vec)  # below, sigma_vec goes into gp
             self._updateBDfromSM(self.sm)
         except NotImplementedError:
