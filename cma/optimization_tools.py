@@ -4,7 +4,7 @@ from __future__ import absolute_import, division, print_function  #, unicode_lit
 import sys
 import warnings
 import math
-from copy import copy
+from copy import copy as _copy
 import numpy as np
 from multiprocessing import Pool as ProcessingPool
 # from pathos.multiprocessing import ProcessingPool
@@ -671,7 +671,9 @@ class BestSolution(object):
     """container to keep track of the best solution seen.
 
     Keeps also track of the genotype, if available. Stored solutions are
-    copied so that callers can reuse their evaluation buffers.
+    copied so that callers can reuse their evaluation buffers. With
+    ``copy=False``, or by setting the ``copy`` attribute to `False`, for
+    example ``es.best.copy = False``, references are stored instead.
 
     >>> from cma.optimization_tools import BestSolution
     >>> x = np.array([1., 2.])
@@ -698,14 +700,22 @@ class BestSolution(object):
     >>> other.update([[0., 1.]], xarchive=archive, arf=[0.5])
     >>> genotype[:] = 9
     >>> assert np.array_equal(other.x_geno, [0, 1])
+    >>> uncopied = BestSolution(copy=False)
+    >>> population = np.array([[3., 4.], [0., 1.]])
+    >>> uncopied.update(population, arf=[25., 1.])
+    >>> assert np.shares_memory(uncopied.x, population)
+    >>> assert np.shares_memory(uncopied.last.x, population)
 
     """
-    def __init__(self, x=None, f=math.inf, evals=None):
+    def __init__(self, x=None, f=math.inf, evals=None, copy=True):
         """initialize the best solution with ``x``, ``f``, and ``evals``.
 
-        Better solutions have smaller ``f``-values.
+        Better solutions have smaller ``f``-values. If ``copy``,
+        solutions and genotypes are stored as shallow copies.
         """
-        self.x = copy(x)
+        self.copy = copy
+        "  store copies of solutions rather than references"
+        self.x = self._stored(x)
         self.x_geno = None
         self.f = f if f is not None and f is not np.nan else math.inf
         self.evals = evals
@@ -746,12 +756,12 @@ class BestSolution(object):
         minarf = arf[minidx] if isinstance(arf[minidx], int) else float(arf[minidx])
         # minarf = reduce(lambda x, y: y if y and y is not np.nan
         #                   and y < x else x, arf, math.inf)
-        self.last.x = copy(arx[minidx])
+        self.last.x = self._stored(arx[minidx])
         if minarf < math.inf and (minarf < self.f or self.f is None):
             self.x = self.last.x
             self.f = minarf
             if xarchive is not None and xarchive.get(self.x) is not None:
-                self.x_geno = copy(xarchive[self.x].get('geno'))
+                self.x_geno = self._stored(xarchive[self.x].get('geno'))
             else:
                 self.x_geno = None
             self.evals = None if not evals else evals - len(arf) + int(minidx) + 1  # minidx was np.int
@@ -762,6 +772,9 @@ class BestSolution(object):
     def get(self):
         """return ``(x, f, evals)`` """
         return self.x, self.f, self.evals  # , self.x_geno
+    def _stored(self, x):
+        """return ``x`` or its shallow copy, depending on ``self.copy``"""
+        return _copy(x) if self.copy else x
 
 class BestSolution2(object):
     """minimal tracker of a smallest f-value with variable meta-info"""
