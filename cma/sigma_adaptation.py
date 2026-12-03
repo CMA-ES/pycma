@@ -25,6 +25,17 @@ _warnings.filterwarnings('once', message="Missing property ``path_.*")
 def _norm(x):
     return np.sqrt(np.sum(np.square(x)))
 
+def _masked_path(es, p):
+    """return es.masked_path(p)"""
+    # we could use the index from _ps_update but this would
+    # in effect reimplement masked_path too
+    if hasattr(es, 'masked_path'):
+        return es.masked_path(p)
+    # should never happen after masked_path has been implemented
+    # _warnings.warn("Argument `es` has no `masked_path(path)`"
+    #                " method, hence using the identity.")
+    return p
+
 class CMAAdaptSigmaBase(object):
     """step-size adaptation base class, implement `hsig` (for stalling
     distribution update) functionality via an isotropic evolution path.
@@ -489,20 +500,11 @@ class CMAAdaptSigmaCSA(CMAAdaptSigmaBase):
         """
         # We could return self._last_multiplier if self._update_iteration == es.countiter
         self._update_ps(es)
-        def masked_path(p):
-            # we could use the index from _ps_update but this would
-            # in effect reimplement masked_path too
-            try:
-                return es.masked_path(p)
-            except AttributeError:  # should never happen
-                ("Argument `es` has no `masked_path(path)`"
-                               " method, hence using the identity.")
-            return p
         if es.opts.get('CSA_invariant_path'):  # was pc_for_ps = 'pc for ps' in es.opts['vv']
             # was: es.D**-1 * np.dot(es.B.T, es.pc)
             if es.opts['verbose'] > 1 and es.countiter == 1:
                 utils.print_message('CSA uses invariant path pc for ps')
-            p = masked_path(es._path_for_invariant_update)
+            p = _masked_path(es, es._path_for_invariant_update)
             if len(p) < len(self.ps):
                 _warnings.warn("Sigma path is masked (len({0}->{1})), but "
                                "'CSA_invariant_path' option does not adjust cs"
@@ -510,7 +512,7 @@ class CMAAdaptSigmaCSA(CMAAdaptSigmaBase):
             cs = es.sp.cc
         else:
             cs = self.cs
-            p = masked_path(self.ps)
+            p = _masked_path(es, self.ps)
         N = len(p)
         if N == 0:  # all variables are masked, nothing to do
             self._last_multiplier = 1
