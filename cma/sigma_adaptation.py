@@ -46,6 +46,7 @@ class CMAAdaptSigmaBase(object):
     """
     def __init__(self, *args, **kwargs):
         self.is_initialized_base = False
+        self.is_initialized = False
         self._ps_updated_iteration = -1
         self.delta = 1
         "cumulated effect of adaptation"
@@ -64,6 +65,10 @@ class CMAAdaptSigmaBase(object):
             self.ps = np.zeros(es.N)
         self.is_initialized_base = True
         return self
+    def initialize(self, *args, **kwargs):
+        """allow a call without bailing"""
+        # self.initialize_base(self, *args, **kwargs)  # bails with CMAAdaptSigmaNone
+        self.is_initialized = True
     def _update_ps(self, es):
         """update the isotropic evolution path.
 
