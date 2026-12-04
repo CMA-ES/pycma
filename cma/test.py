@@ -151,6 +151,26 @@ def test_result_equality():
     """
 
 
+def fmin2_restart_display_doctest():
+    """Report each run's termination and print the final result once.
+
+    >>> from contextlib import redirect_stdout
+    >>> from io import StringIO
+    >>> import cma
+    >>> opts = dict(seed=11, maxiter=2, verb_disp=1, verb_log=0, verb_time=0)
+    >>> output = StringIO()
+    >>> with redirect_stdout(output):
+    ...     x, es = cma.fmin2(cma.ff.sphere, [1, 1], 0.3, opts, restarts=2)
+    >>> output.getvalue().count("termination on ")
+    3
+    >>> output.getvalue().count("final/bestever f-value")
+    1
+    >>> output.getvalue().count("incumbent solution:")
+    1
+
+    """
+
+
 def various_doctests():
     """various doc tests.
 
