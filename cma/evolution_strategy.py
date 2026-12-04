@@ -1952,7 +1952,8 @@ class CMAEvolutionStrategy(interfaces.OOOptimizer):
                 multiplier for internal sample width (standard
                 deviation)
             `gradf`
-                gradient, ``len(gradf(x)) == len(x)``, if
+                gradient as a one-dimensional vector with one entry per
+                coordinate of ``x``. If
                 ``gradf is not None`` the third solution in the
                 returned list is "sampled" in supposedly Newton
                 direction ``np.dot(C, gradf(xmean, *args))``.
@@ -2063,7 +2064,13 @@ class CMAEvolutionStrategy(interfaces.OOOptimizer):
                     xmean = self.mean
                 xpheno = self.gp.pheno(xmean, copy=True,
                                        into_bounds=self.boundary_handler.repair)
-                grad_at_mean = _rm_fixed(gradf(xpheno, *args))
+                gradient = np.asarray(gradf(xpheno, *args))
+                expected_shape = (len(xpheno),)
+                if gradient.shape != expected_shape:
+                    raise ValueError(
+                        "gradf must return a gradient with shape {}, got {}".format(
+                            expected_shape, gradient.shape))
+                grad_at_mean = _rm_fixed(gradient)
                 # lift gradient into geno-space
                 if not self.gp.isidentity or (self.boundary_handler is not None
                         and self.boundary_handler.has_bounds()):
@@ -2099,10 +2106,6 @@ class CMAEvolutionStrategy(interfaces.OOOptimizer):
                         "\n  see `cma.fitness_transformations.FixVariables`."
                         + _we.deliver_warning.message(),
                         category=_we.NeverTestedWarning)
-                if len(grad_at_mean) != self.N:
-                    warnings.warn("gradient dimension={0}!={1}=genotype dimension."  # noqa: UP030, UP032
-                                  "This will lead to an exception soon."
-                                  .format(len(grad_at_mean), self.N))
                 v = self.sm.D * np.dot(self.sm.B.T, self.sigma_vec * grad_at_mean)
                 # newton_direction = sv * B * D * D * B^T * sv * gradient = sv * B * D * v
                 # v = D^-1 * B^T * sv^-1 * newton_direction = D * B^T * sv * gradient
