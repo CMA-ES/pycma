@@ -181,6 +181,37 @@ def test_negative_weights_respect_cma_on():
     >>> reset_neg = sum(w for w in es3.sp.weights if w < 0)
     >>> assert abs(reset_neg - tell_neg) < 1e-12, (reset_neg, tell_neg)
 
+"""
+
+
+def gradient_shape_doctest():
+    """Reject gradients of the wrong phenotype shape before transforming them.
+
+    >>> import cma
+    >>> import warnings
+    >>> def ask_with_gradient(gradient, **options):
+    ...     with warnings.catch_warnings():
+    ...         warnings.simplefilter("ignore", UserWarning)
+    ...         es = cma.CMAEvolutionStrategy(
+    ...             [0.1, 0.1, 0.1], 0.5, dict(verbose=-9, seed=13, **options)
+    ...         )
+    ...         return es.ask(gradf=lambda x: gradient)
+    >>> ask_with_gradient([2.0], bounds=[0.0, 1.0])
+    Traceback (most recent call last):
+    ...
+    ValueError: gradf must return a gradient with shape (3,), got (1,)
+    >>> ask_with_gradient([[1.0], [2.0], [3.0]])
+    Traceback (most recent call last):
+    ...
+    ValueError: gradf must return a gradient with shape (3,), got (3, 1)
+    >>> ask_with_gradient([1.0, 2.0], fixed_variables={0: 0.0})
+    Traceback (most recent call last):
+    ...
+    ValueError: gradf must return a gradient with shape (3,), got (2,)
+    >>> samples = ask_with_gradient([1.0, 2.0, 3.0], fixed_variables={0: 0.0})
+    >>> all(sample.shape == (3,) and sample[0] == 0 for sample in samples)
+    True
+
     """
 
 
