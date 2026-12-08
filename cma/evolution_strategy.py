@@ -268,7 +268,8 @@ round_integer_variables_revert_changes = True
    variables are rounded at the end of `ask`. Renamed from
    `ask_phenotype_archive_revert_changes` since v4.3.1.'''
 
-_record_hsig = False
+_record_hsig = 22
+'''length of hsig history record, so far only for diagnostic purpose'''
 
 _redistribute_sigma_above = 1e9
 '''when ``sigma > ..._above * sigma0`` and ``..._above > 1`` push variance to `sm`'''
@@ -1700,7 +1701,10 @@ class CMAEvolutionStrategy(interfaces.OOOptimizer):
         self.itereigenupdated = self.countiter
         self.count_eigen = 0
         self.noiseS = 0  # noise "signal"
-        self.hsiglist = []
+        self.hsiglist = collections.deque(maxlen=1234 if _record_hsig is True
+                                          else _record_hsig)
+        '''history of iterations when the pc update was suppressed (i.e. ``(not
+           hsig) is True``) in a `deque`, last is most recent'''
 
         try:  # prevent that late initialization overwrites values during first update call
             self.adapt_sigma.initialize(self)
@@ -3218,15 +3222,11 @@ class CMAEvolutionStrategy(interfaces.OOOptimizer):
         # hsig = sum(self.ps**2) / self.N < 2 + 4./(N+1)
 
         if _record_hsig:  # diagnostic data
-            # self.out['hsigcount'] += 1 - hsig
-            if not hsig:
+            if not hsig:  # is a deque
                 self.hsiglist.append(self.countiter)
-        if 11 < 3:  # diagnostic message
-            if not hsig:
-                print(str(self.countiter) + ': hsig-stall')
-        if not CMAOptions._hsig:  # for testing purpose
-            hsig = 1  # TODO:
-            #       put correction term, but how?
+                # print(str(self.countiter) + ': hsig-stall')
+        if not CMAOptions._hsig:  # for testing purpose, False means hsig = 1 always
+            hsig = 1
             if self.countiter == 1:
                 print('hsig=1')
 
