@@ -500,10 +500,6 @@ class CMAEvolutionStrategyResult2(object):
     its attributes after running an optimization. Additionally, the class
     provides a `names` and an `asdict` property.
 
-    Results compare by their current field values, including array shapes.
-    Floating-point NaNs compare equal at matching positions. Results are
-    mutable and unhashable.
-
     >>> import cma
     >>> es = cma.CMA(2 * [1], .1, {'verbose': -9}).optimize(cma.ff.sphere, 4, iterations=5)
     >>> isinstance(es.result, cma.evolution_strategy.CMAEvolutionStrategyResult2)
@@ -524,6 +520,16 @@ class CMAEvolutionStrategyResult2(object):
 
     >>> float(es.result.xbest[0]) < 10
     True
+
+    Results are mutable and unhashable, yet two results can be directly compared
+    with the expected outcome like
+
+    >>> result2 = cma.evolution_strategy.CMAEvolutionStrategyResult2(*es.result.values)
+    >>> es.result == result2
+    True
+
+    This properly compares all current values including arrays, where ``NaN ==
+    NaN` compares as `True`.
 
     Otherwise, the result class acts largely like a `dataclass` and like the
     original `namedtuple` `CMAEvolutionStrategyResult`, however with
@@ -660,6 +666,11 @@ class CMAEvolutionStrategyResult2(object):
     def names(self):
         """list of attribute names"""
         return [p[0] for p in self._params]
+
+    @property
+    def values(self):
+        """list of attribute values in the same order as `names`"""
+        return [p[1] for p in self._params]
 
     @property
     def asdict(self):
