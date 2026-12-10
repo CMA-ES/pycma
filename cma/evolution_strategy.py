@@ -1985,8 +1985,7 @@ class CMAEvolutionStrategy(interfaces.OOOptimizer):
                 multiplier for internal sample width (standard
                 deviation)
             `gradf`
-                gradient as a one-dimensional vector with one entry per
-                coordinate of ``x``. If
+                gradient, ``len(gradf(x)) == len(x)``, if
                 ``gradf is not None`` the third solution in the
                 returned list is "sampled" in supposedly Newton
                 direction ``np.dot(C, gradf(xmean, *args))``.
@@ -2098,11 +2097,10 @@ class CMAEvolutionStrategy(interfaces.OOOptimizer):
                 xpheno = self.gp.pheno(xmean, copy=True,
                                        into_bounds=self.boundary_handler.repair)
                 gradient = np.asarray(gradf(xpheno, *args))
-                expected_shape = (len(xpheno),)
-                if gradient.shape != expected_shape:
+                if gradient.shape != (len(xpheno),):
                     raise ValueError(
-                        "gradf must return a gradient with shape {}, got {}".format(
-                            expected_shape, gradient.shape))
+                        "CMAEvolutionStrategy.ask: argument gradf must return a gradient "
+                        "with shape {0}, got {1}".format((len(xpheno),), gradient.shape))
                 grad_at_mean = _rm_fixed(gradient)
                 # lift gradient into geno-space
                 if not self.gp.isidentity or (self.boundary_handler is not None
