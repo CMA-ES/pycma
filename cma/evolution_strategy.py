@@ -268,7 +268,8 @@ round_integer_variables_revert_changes = True
    variables are rounded at the end of `ask`. Renamed from
    `ask_phenotype_archive_revert_changes` since v4.3.1.'''
 
-_record_hsig = False
+_record_hsig = 22
+'''length of hsig history record, so far only for diagnostic purpose'''
 
 _redistribute_sigma_above = 1e9
 '''when ``sigma > ..._above * sigma0`` and ``..._above > 1`` push variance to `sm`'''
@@ -282,6 +283,8 @@ _alleviate_conditioning_in_coordinates_condition = 1e8
 
 TPA_dimension = 300
 '''use TPA instead of CSA when dimension>=TPA_dimension'''
+_use_cc_for_pc_wo_h = False
+'''pc_wo_h uses by default adapt_sigma.cs because it usually replaces ps'''
 
 def _set_popsize_change_sigma_callback(es, old_mueff=None, **kwargs):
     """Default callback for `set_popsize` for changing `es.sigma` according
@@ -500,10 +503,6 @@ class CMAEvolutionStrategyResult2(object):
     its attributes after running an optimization. Additionally, the class
     provides a `names` and an `asdict` property.
 
-    Results compare by their current field values, including array shapes.
-    Floating-point NaNs compare equal at matching positions. Results are
-    mutable and unhashable.
-
     >>> import cma
     >>> es = cma.CMA(2 * [1], .1, {'verbose': -9}).optimize(cma.ff.sphere, 4, iterations=5)
     >>> isinstance(es.result, cma.evolution_strategy.CMAEvolutionStrategyResult2)
@@ -524,6 +523,16 @@ class CMAEvolutionStrategyResult2(object):
 
     >>> float(es.result.xbest[0]) < 10
     True
+
+    Results are mutable and unhashable, yet two results can be directly compared
+    with the expected outcome like
+
+    >>> result2 = cma.evolution_strategy.CMAEvolutionStrategyResult2(*es.result.values)
+    >>> es.result == result2
+    True
+
+    This properly compares all current values including arrays, where ``NaN ==
+    NaN` compares as `True`.
 
     Otherwise, the result class acts largely like a `dataclass` and like the
     original `namedtuple` `CMAEvolutionStrategyResult`, however with
@@ -660,6 +669,11 @@ class CMAEvolutionStrategyResult2(object):
     def names(self):
         """list of attribute names"""
         return [p[0] for p in self._params]
+
+    @property
+    def values(self):
+        """list of attribute values in the same order as `names`"""
+        return [p[1] for p in self._params]
 
     @property
     def asdict(self):
@@ -1279,9 +1293,23 @@ class CMAEvolutionStrategy(interfaces.OOOptimizer):
                             1. / (self.sp.c1 + self.sp.cmu + 1e-23) / dimension / 10
                             if self.opts['updatecovwait'] is None
                             else self.opts['updatecovwait'])
-            self.sp.weights.finalize_negative_weights(dimension,
-                                                      p.get('c1', self.sp.c1),
-                                                      p.get('cmu', self.sp.cmu))
+            c1, cmu = self._sampler_learning_rates(params=p)
+            self.sp.weights.finalize_negative_weights(dimension, c1, cmu)
+
+    def _sampler_learning_rates(self, sp=None, params=None, **params_kwargs):
+        """return ``(c1, cmu)`` scaled by `CMA_on`, `CMA_rankone`, `CMA_rankmu`.
+
+        `params` take precedence over ``self.sm.parameters(**params_kwargs)``
+        take precedence over `sp`, and ``self.sp`` is the final fallback.
+        """
+        if sp is None:
+            sp = self.sp
+        p = self.sm.parameters(**params_kwargs) if params is None else params
+        c1 = (self.opts['CMA_on'] * self.opts['CMA_rankone'] * p['c1']
+              if 'c1' in p else sp.c1)
+        cmu = (self.opts['CMA_on'] * self.opts['CMA_rankmu'] * p['cmu']
+               if 'cmu' in p else sp.cmu)
+        return c1, cmu
 
     def stop(self, check=True, ignore_list=(), check_in_same_iteration=False,
              get_value=None):
@@ -1348,10 +1376,7 @@ class CMAEvolutionStrategy(interfaces.OOOptimizer):
         if inopts is None:
             inopts = {}
         self.inopts = inopts
-        opts = CMAOptions(inopts)
-        tolstagnation_is_default = opts.get('tolstagnation', None) in (
-            None, cma_default_options['tolstagnation'])
-        opts = opts.complement()  # CMAOptions() == fmin([],[]) == defaultOptions()
+        opts = CMAOptions(inopts).complement()  # CMAOptions() == fmin([],[]) == defaultOptions()
         if opts.eval('verbose') is None:
             opts['verbose'] = CMAOptions()['verbose']
         utils.global_verbosity = global_verbosity = opts.eval('verbose')
@@ -1486,9 +1511,6 @@ class CMAEvolutionStrategy(interfaces.OOOptimizer):
 
         opts.amend_integer_options(N, inopts)
         self.sp = options_parameters.CMAParameters(N, opts, verbose=opts['verbose'] > 0)
-        self._tolstagnation_default = (
-            self.opts['tolstagnation'] if tolstagnation_is_default else None
-        )
         self.sp0 = self.sp  # not a copy, works given we reset sp like self.sp = options_parameters
                             #     .CMAParameters(self.N, self.opts, verbose=False)
 
@@ -1578,6 +1600,8 @@ class CMAEvolutionStrategy(interfaces.OOOptimizer):
         self.countevals = max((0, opts['verb_append'])) \
             if not isinstance(opts['verb_append'], bool) else 0
         self.pc = np.zeros(N)
+        self.pc_wo_h = np.zeros(N)
+        '''path used for affine-invariant CSA'''
         self.pc2 = np.zeros(N)
         self.pc_neg = np.zeros(N)
         if 1 < 3:  # new version with class
@@ -1627,9 +1651,9 @@ class CMAEvolutionStrategy(interfaces.OOOptimizer):
                     randn=self.opts['randn'],
                     eigenmethod=self.opts['CMA_eigenmethod'],
                     )
-                p = self.sm.parameters(mueff=self.sp.weights.mueff,
-                                       lam=self.sp.weights.lambda_)
-                self.sp.weights.finalize_negative_weights(N, p['c1'], p['cmu'])
+                c1, cmu = self._sampler_learning_rates(
+                    mueff=self.sp.weights.mueff, lam=self.sp.weights.lambda_)
+                self.sp.weights.finalize_negative_weights(N, c1, cmu)
             elif isinstance(self.opts['CMA_sampler'], type):
                 try:
                     self.sm = self.opts['CMA_sampler'](
@@ -1681,7 +1705,10 @@ class CMAEvolutionStrategy(interfaces.OOOptimizer):
         self.itereigenupdated = self.countiter
         self.count_eigen = 0
         self.noiseS = 0  # noise "signal"
-        self.hsiglist = []
+        self.hsiglist = collections.deque(maxlen=1234 if _record_hsig is True
+                                          else _record_hsig)
+        '''history of iterations when the pc update was suppressed (i.e. ``(not
+           hsig) is True``) in a `deque`, last is most recent'''
 
         try:  # prevent that late initialization overwrites values during first update call
             self.adapt_sigma.initialize(self)
@@ -3136,13 +3163,17 @@ class CMAEvolutionStrategy(interfaces.OOOptimizer):
 
         # get learning rate constants
         cc = sp.cc
-        c1 = self.opts['CMA_on'] * self.opts['CMA_rankone'] * self.sm.parameters(
-            mueff=sp.weights.mueff, lam=sp.weights.lambda_).get('c1', sp.c1)  # mueff and lambda_ should not be necessary here
-        cmu = self.opts['CMA_on'] * self.opts['CMA_rankmu'] * self.sm.parameters().get('cmu', sp.cmu)
+        c1, cmu = self._sampler_learning_rates(
+            sp, mueff=sp.weights.mueff, lam=sp.weights.lambda_)
         if flg_diagonal:
             cc, c1, cmu = sp.cc_sep, sp.c1_sep, sp.cmu_sep
 
-        _finalize_weights = self.countiter <= 1
+        _finalize_weights = (
+            self.countiter <= 1
+            or (sp.weights[-1] < 0 and (
+                getattr(sp.weights, '_c1', None) != c1
+                or getattr(sp.weights, '_cmu', None) != cmu))
+        )
         if self.c1_dynamic is not None:
             if not hasattr(self, '_c1_dynamic_last_value'):
                 self._c1_dynamic_last_value = c1
@@ -3175,11 +3206,21 @@ class CMAEvolutionStrategy(interfaces.OOOptimizer):
         if _finalize_weights:
             sp.weights.finalize_negative_weights(self.N, c1, cmu, pos_def=not flg_diagonal)
 
+        # get learning rate for pc_wo_h
+        if not (_use_cc_for_pc_wo_h or self.adapt_sigma.is_initialized):
+            self.adapt_sigma.initialize(self)
+        _cs = cc if _use_cc_for_pc_wo_h else getattr(self.adapt_sigma, 'cs', None) or cc
+
         # now the real work can start
+        _pc_add = ((_cs * (2 - _cs) * self.sp.weights.mueff)**0.5 / self.sigma
+                        / cmean) * (self.mean - mold) / self.sigma_vec.scaling
+        # pc_wo_h can not move to CMAAdaptSigmaBase._update_ps as we sometimes do C *= fac
+        self.pc_wo_h *= 1 - _cs
+        self.pc_wo_h += _pc_add
 
         # _update_ps must be called before the distribution is changed,
-        # hsig() calls _update_ps
-        hsig = self.adapt_sigma.hsig(self)
+        # .hsig(self) calls ._update_ps first which uses pc_wo_h
+        hsig = self.adapt_sigma.hsig(self)  # compute and store the invariant path too
 
         if 11 < 3:
             # hsig = 1
@@ -3195,15 +3236,11 @@ class CMAEvolutionStrategy(interfaces.OOOptimizer):
         # hsig = sum(self.ps**2) / self.N < 2 + 4./(N+1)
 
         if _record_hsig:  # diagnostic data
-            # self.out['hsigcount'] += 1 - hsig
-            if not hsig:
+            if not hsig:  # is a deque
                 self.hsiglist.append(self.countiter)
-        if 11 < 3:  # diagnostic message
-            if not hsig:
-                print(str(self.countiter) + ': hsig-stall')
-        if not CMAOptions._hsig:  # for testing purpose
-            hsig = 1  # TODO:
-            #       put correction term, but how?
+                # print(str(self.countiter) + ': hsig-stall')
+        if not CMAOptions._hsig:  # for testing purpose, False means hsig = 1 always
+            hsig = 1
             if self.countiter == 1:
                 print('hsig=1')
 
@@ -3212,11 +3249,9 @@ class CMAEvolutionStrategy(interfaces.OOOptimizer):
         # hsiga = (1-hsig**2) * c1 * cc * (2-cc)  # to be removed in future
         c1a = c1 * (1 - (1 - hsig**2) * cc * (2 - cc))  # adjust for variance loss
 
-        self.pc = (1 - cc) * self.pc + hsig * (
-                    (cc * (2 - cc) * self.sp.weights.mueff)**0.5 / self.sigma
-                        / cmean) * (self.mean - mold) / self.sigma_vec.scaling
-        if self.opts['CSA_invariant_path']:
-            self._path_for_invariant_update = self.sm.transform_inverse(self.pc)
+        self.pc *= 1 - cc  # fade old information regardless
+        if hsig:  # otherwise make variance correction of C later
+            self.pc += _pc_add
         dd_params = self.sigma_vec.parameters(self.sp.weights.mueff,
                                         c1_factor=self.opts['CMA_rankone'],
                                         cmu_factor=self.opts['CMA_rankmu']
@@ -3751,35 +3786,10 @@ class CMAEvolutionStrategy(interfaces.OOOptimizer):
         return self.result
 
     def _set_default_tolstagnation_zero(self):
-        """set `opts['tolstagnation']` to 0 unless explicitly configured."""
-        if (getattr(self, '_tolstagnation_default', None) is not None
-                and self.opts['tolstagnation'] == self._tolstagnation_default):
+        """set option `tolstagnation` to zero, if it has its default value"""
+        if self.opts.is_default('tolstagnation',
+                                {'N': self.N, 'popsize': self.opts['popsize']}):
             self.opts['tolstagnation'] = 0
-        self._tolstagnation_default = None
-
-    def optimize(self, objective_fct,
-                 maxfun=None,
-                 iterations=None,
-                 min_iterations=1,
-                 args=(),
-                 verb_disp=None,
-                 callback=None,
-                 n_jobs=0,
-                 **kwargs):
-        if isinstance(objective_fct, _constraints_handler.ConstrainedFitnessAL):
-            self._set_default_tolstagnation_zero()
-        return super(CMAEvolutionStrategy, self).optimize(
-            objective_fct,
-            maxfun=maxfun,
-            iterations=iterations,
-            min_iterations=min_iterations,
-            args=args,
-            verb_disp=verb_disp,
-            callback=callback,
-            n_jobs=n_jobs,
-            **kwargs
-        )
-    optimize.__doc__ = interfaces.OOOptimizer.optimize.__doc__
 
     def _tear_up_constraints_handling(self):
         """assign `augmented_lagrangian` and `best_feasible` attributes"""
@@ -4045,6 +4055,7 @@ class CMAEvolutionStrategy(interfaces.OOOptimizer):
             factors = self.sm.to_correlation_matrix()
             self.sigma_vec *= factors
             self.pc /= factors
+            self.pc_wo_h /= factors
             # self.pc2 *= factors  # DD * sqrt(C) didn't change
             self._updateBDfromSM(self.sm)
             utils.print_message('\ncondition in coordinate system exceeded'
@@ -4093,6 +4104,7 @@ class CMAEvolutionStrategy(interfaces.OOOptimizer):
             tf_inv = self.sm.to_linear_transformation_inverse()
             tf = self.sm.to_linear_transformation(reset=True)
             self.pc = np.dot(tf_inv, self.pc)
+            self.pc_wo_h = np.dot(tf_inv, self.pc_wo_h)
             self.pc2 = np.dot(tf_inv, self.pc2 / self.sigma_vec)  # below, sigma_vec goes into gp
             self._updateBDfromSM(self.sm)
         except NotImplementedError:
@@ -5413,16 +5425,6 @@ def fmin(objective_function, x0, sigma0, *posargs, **kwargs):
         CMAOptions().check_attributes(options)  # might modify options
         # checked that no options.ftarget =
         opts = CMAOptions(options.copy()).complement()
-        constrained_tolstagnation_zero = False
-        if (kwargs.get('constraints', None) is not None or isinstance(
-                objective_function, _constraints_handler.ConstrainedFitnessAL)):
-            user_opts = (CMAOptions() if options is cma_default_options
-                         else CMAOptions(options))
-            if (options is cma_default_options
-                    or user_opts.get('tolstagnation', None) in (
-                        None, cma_default_options['tolstagnation'])):
-                opts['tolstagnation'] = 0
-                constrained_tolstagnation_zero = True
 
         callback = _callable_to_list(callback)
 
@@ -5500,8 +5502,6 @@ def fmin(objective_function, x0, sigma0, *posargs, **kwargs):
                             'usecase. The passed options are likely to lead to an error \n'
                             'later. Passed options={0}'.format(options))
                     es.opts.set(options)
-                if constrained_tolstagnation_zero:
-                    es._set_default_tolstagnation_zero()
                 # ignore further input args and keep original options
             else:  # default case
                 if irun and (fmin_options['restart_from_best'] != 'False'

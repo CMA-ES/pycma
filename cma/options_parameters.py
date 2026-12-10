@@ -389,6 +389,24 @@ class CMAOptions(dict):
         # getting rid of the u of u"name" by str(u"name")
         # return dict(cma_default_options)
 
+    def is_default(self, key, loc=None):
+        """return `True` if the value of option `key` equals its default.
+
+        The default value is evaluated in the environment `loc`, which
+        needs to define ``N`` and ``popsize`` for options that depend on
+        them, see `eval`.
+
+        >>> import cma
+        >>> loc = {'N': 3, 'popsize': 8}
+        >>> o = cma.CMAOptions({'tolstagnation': 7})
+        >>> o.is_default('tolstagnation', loc)
+        False
+        >>> o['tolstagnation'] = cma.CMAOptions()('tolstagnation', loc=loc)
+        >>> o.is_default('tolstagnation', loc)
+        True
+        """
+        return self(key, loc=loc) == CMAOptions()(key, loc=loc)
+
     @staticmethod
     def versatile_options():
         """return list of options that can be changed at any time (not

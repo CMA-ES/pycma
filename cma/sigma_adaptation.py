@@ -25,6 +25,17 @@ _warnings.filterwarnings('once', message="Missing property ``path_.*")
 def _norm(x):
     return np.sqrt(np.sum(np.square(x)))
 
+def _masked_path(es, p):
+    """return es.masked_path(p)"""
+    # we could use the index from _ps_update but this would
+    # in effect reimplement masked_path too
+    if hasattr(es, 'masked_path'):
+        return es.masked_path(p)
+    # should never happen after masked_path has been implemented
+    # _warnings.warn("Argument `es` has no `masked_path(path)`"
+    #                " method, hence using the identity.")
+    return p
+
 class CMAAdaptSigmaBase(object):
     """step-size adaptation base class, implement `hsig` (for stalling
     distribution update) functionality via an isotropic evolution path.
@@ -35,6 +46,7 @@ class CMAAdaptSigmaBase(object):
     """
     def __init__(self, *args, **kwargs):
         self.is_initialized_base = False
+        self.is_initialized = False
         self._ps_updated_iteration = -1
         self.delta = 1
         "cumulated effect of adaptation"
@@ -53,6 +65,10 @@ class CMAAdaptSigmaBase(object):
             self.ps = np.zeros(es.N)
         self.is_initialized_base = True
         return self
+    def initialize(self, *args, **kwargs):
+        """allow a call without bailing"""
+        # self.initialize_base(self, *args, **kwargs)  # bails with CMAAdaptSigmaNone
+        self.is_initialized = True
     def _update_ps(self, es):
         """update the isotropic evolution path.
 
@@ -64,12 +80,52 @@ class CMAAdaptSigmaBase(object):
         """
         if not self.is_initialized_base:
             self.initialize_base(es)
+        if es.opts.get('CSA_invariant_path'):
+            self._set_invariant_path(es)
         if self._ps_updated_iteration == es.countiter:
             return
         cs = self.cs  # we could use a different cs?
         self.ps *= 1 - cs
         self.ps += (cs * (2 - cs))**0.5 * es.isotropic_mean_shift  # uses BD from before the C-update
         self._ps_updated_iteration = es.countiter
+    def _set_invariant_path(self, es):
+        """set ``._invariant_path`` attribute which can't be a property because
+
+        it must be set before C is updated.
+
+        Details: ``es.countiter`` is incremented in ``es.tell`` before
+        ``es.adapt_sigma`` is ever used and `_set_invariant_path` or `hsig` are
+        called or `pc` or `C` or `sigma` are updated.
+        """
+        if es.countiter > self._ps_updated_iteration or self._set_invariant_path_again:
+            # was: es.D**-1 * np.dot(es.B.T, es.pc)
+            if hasattr(es, 'pc_wo_h'):
+                self._invariant_path = es.sm.transform_inverse(es.pc_wo_h)
+                self._set_invariant_path_again = False
+            else:  # should never happen
+                _warnings.warn("CMAAdaptSigmaBase._update_ps: {0} has not attribute "
+                               "pc_wo_h (iteration={1})".format(es, es.countiter))
+                # es.pc has not been updated yet (called from hsig, hence it has a time lag)
+                self._invariant_path = es.sm.transform_inverse(es.pc)  # fallback, used for hsig
+                self._set_invariant_path_again = True
+    @property
+    def _use_cc_for_pc_wo_h(self):
+        from . import evolution_strategy
+        return getattr(evolution_strategy, '_use_cc_for_pc_wo_h', None)
+    def _get_invariant_cs(self, es):
+        """when cc is used it is the same, possibly dynamic, cc used for pc.
+
+        CAVEAT: a dynamic cs may not be a reasonable learning rate /
+        normalization factor in the sigma update, because the old cs values are
+        still "in" the path itself.
+        """
+        from . import evolution_strategy
+        if self._use_cc_for_pc_wo_h:
+            return (es._cc_dynamic_last_value
+                        if evolution_strategy._cc_dynamic and
+                            getattr(es, '_cc_dynamic_last_value', None) is not None
+                    else es.sp.cc)
+        return self.cs
     def hsig(self, es):
         """return "OK-signal" for rank-one update.
 
@@ -77,22 +133,22 @@ class CMAAdaptSigmaBase(object):
         length of an evolution path.
         """
         self._update_ps(es)
-        # DONE?: the following is executed again in update2? hsig is not called in update2.
-        #       Possible fix: save ps and use self._ps_updated_iteration == es.countiter
-        #       or a hash es.pc to make the computation conditional?
         if es.opts.get('CSA_invariant_path'):  # was pc_for_ps = 'pc for ps' in es.opts['vv']
-            # was: es.D**-1 * np.dot(es.B.T, es.pc)
-            ps = es.sm.transform_inverse(es.pc)
-            cs = es.sp.cc
+            ps = self._invariant_path  # computed in _update_ps
+            cs = self._get_invariant_cs(es)
         elif self.ps is None:
             return True
         else:
             ps = self.ps
             cs = self.cs
+        ps = _masked_path(es, ps)
+        N = len(ps)
+        if N == 0:
+            return True
         squared_sum = np.sum(ps**2) / (1 - (1 - cs)**(2 * es.countiter))
         # correction with self.countiter seems not necessary,
         # as pc also starts with zero
-        return squared_sum / es.N - 1 < 1 + 4. / (es.N + 1)
+        return squared_sum / N - 1 < 1 + 4. / (N + 1)
 
     def update(self, es, **kwargs):
         """change `es.sigma` in place, deprecated?"""
@@ -436,8 +492,14 @@ class CMAAdaptSigmaCSA(CMAAdaptSigmaBase):
         """
         if not self.is_initialized:
             self.initialize(es)
+        if es.opts.get('CSA_invariant_path'):
+            self._set_invariant_path(es)
+            # if CSA_invariant_path is not versatile, we don't need to update .ps and can set
+            # self._ps_updated_iteration = es.countiter
         if self._ps_updated_iteration == es.countiter:
             return  # don't update twice
+
+        # TODO: the remainder is not necessary when we use invariably the 'CSA_invariant_path'!?
         try:  # hasattr(es, name) may trigger the property getter
             idx = getattr(es, 'path_mask')  # a boolean mask
         except AttributeError:
@@ -485,32 +547,24 @@ class CMAAdaptSigmaCSA(CMAAdaptSigmaBase):
         Return change factor of self.delta stored in `._last_multiplier`.
 
         From input `es`, attributes ``opts, countiter, path_for_sigma_update``,
-        and sometimes ``_path_for_invariant_update, sp.cc`` are used.
+        and sometimes ``sp.cc`` are used.
         """
         # We could return self._last_multiplier if self._update_iteration == es.countiter
         self._update_ps(es)
-        def masked_path(p):
-            # we could use the index from _ps_update but this would
-            # in effect reimplement masked_path too
-            try:
-                return es.masked_path(p)
-            except AttributeError:  # should never happen
-                ("Argument `es` has no `masked_path(path)`"
-                               " method, hence using the identity.")
-            return p
         if es.opts.get('CSA_invariant_path'):  # was pc_for_ps = 'pc for ps' in es.opts['vv']
             # was: es.D**-1 * np.dot(es.B.T, es.pc)
             if es.opts['verbose'] > 1 and es.countiter == 1:
-                utils.print_message('CSA uses invariant path pc for ps')
-            p = masked_path(es._path_for_invariant_update)
-            if len(p) < len(self.ps):
+                utils.print_message('CSA uses invariant but biased path pc for ps')
+            p = _masked_path(es, self._invariant_path)
+            cs = self._get_invariant_cs(es)
+            if len(p) < len(self.ps) and self._use_cc_for_pc_wo_h:
                 _warnings.warn("Sigma path is masked (len({0}->{1})), but "
-                               "'CSA_invariant_path' option does not adjust cs"
-                               .format(len(self.ps), len(p)))
-            cs = es.sp.cc
+                               "'CSA_invariant_path' option applies ``_use_cc_for_pc_wo_h = {2}``"
+                               " which does not adjust accordingly"
+                               .format(len(self.ps), len(p), self._use_cc_for_pc_wo_h))
         else:
             cs = self.cs
-            p = masked_path(self.ps)
+            p = _masked_path(es, self.ps)
         N = len(p)
         if N == 0:  # all variables are masked, nothing to do
             self._last_multiplier = 1

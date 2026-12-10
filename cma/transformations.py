@@ -271,7 +271,7 @@ class BoxConstraintsLinQuadTransformation(BoxConstraintsTransformationBase):
 
     or:
 
-    >>> es = cma.CMAEvolutionStrategy(4 * [2], 1, {'verbose':0, 'verb_log':0})  # doctest: +ELLIPSIS
+    >>> es = cma.CMAEvolutionStrategy(4 * [2], 1, {'verbose':0, 'verb_log':0, 'ftarget':1010101 + 1e-7})  # doctest: +ELLIPSIS
     (4_w,8)-aCMA-ES (mu_w=...
     >>> if 1 < 3:  # with warnings.catch_warnings(record=True) as warns:  # flat fitness warning has become a termination condition
     ...     while not es.stop():
