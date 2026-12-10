@@ -404,6 +404,7 @@ class CMAOptions(dict):
         >>> o['tolstagnation'] = cma.CMAOptions()('tolstagnation', loc=loc)
         >>> o.is_default('tolstagnation', loc)
         True
+
         """
         return self(key, loc=loc) == CMAOptions()(key, loc=loc)
 
