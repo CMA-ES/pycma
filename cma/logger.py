@@ -2444,7 +2444,8 @@ class Logger(object):
 
     def __init__(self, obj_or_name, attributes=None, callables=None,
                  path='outcmaes/', name=None, labels=None,
-                 delete=False, plot_transformations=None):
+                 delete=False, plot_transformations=None,
+                 use_last_name=False):
         """`obj_or_name` is the instance that we want to observe,
 
         or a name, or an absolute path to a file.
@@ -2480,7 +2481,7 @@ class Logger(object):
         if self._name != os.path.abspath(self._name):
             self._name = self._create_path(path) + self._name
         if obj_or_name != str(obj_or_name):
-            id = self._unique_name_addition(self._name)  # needs full path
+            id = self._unique_name_addition(self._name, use_last_name=use_last_name)  # needs full path
             self._name = self._compose_name(self._name, id)
             self.name = self._compose_name(self.name, id)
         # self.taken_names.append(self._name)
@@ -2493,7 +2494,6 @@ class Logger(object):
         self.labels = labels or []
         self.count = 0
         self.current_data = []
-        # print('Logger:', self.name, self._name)
 
     @property
     def filename(self):
@@ -2554,7 +2554,7 @@ class Logger(object):
         i = name.find(self.extension)
         return name[:i] + unique_id + name[i:] if i >= 0 else name + unique_id
 
-    def _unique_name_addition(self, name=None):
+    def _unique_name_addition(self, name=None, use_last_name=False):
         """return id:`str` that makes ``name or self._name`` unique"""
         if name is None:
             name = self._name
@@ -2563,6 +2563,8 @@ class Logger(object):
         i = 2
         while os.path.isfile(self._compose_name(name, str(i))):
             i += 1
+        if use_last_name:
+            return str(i - 1)
         if i % 99 == 0:
             utils.print_message('%d Logger data files like %s found. \n'
                                 'Consider removing old data files and/or using '

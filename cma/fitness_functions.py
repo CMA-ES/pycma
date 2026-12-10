@@ -806,7 +806,7 @@ binary_foffset = (1e-3 - 1e-4) * 0
 '''default f-offset for binary functions at the optimum.
     '''
 
-class _coco_F_0(object):
+class _coco_F0(object):
     """return a "normalized" BBOB function, funID=1..24 when suite='bbob'.
 
     The `fun` attribute is the original function which also provides the
@@ -835,7 +835,7 @@ class _coco_F_0(object):
             funID, dimension, instance)  # reset final_target_hit
     def __getattr__(self, name):
         if name == '_best_parameter':
-            raise AttributeError("_coco_F_0 has not attribute _best_parameter")
+            raise AttributeError("_coco_F0 has not attribute _best_parameter")
         return getattr(self.fun, name)
     def set_opt(self):
         self.fun._best_parameter('print')
@@ -845,6 +845,8 @@ class _coco_F_0(object):
         self.f_add = -self.f_opt
     def __call__(self, x):
         return self.fun(self.x_add + x) + self.f_add
+    def constraint(self, x):
+        return self.fun.constraint(self.x_add + x)
     @property
     def lower_bounds(self):
         return self.fun.lower_bounds - self.x_add
@@ -859,6 +861,6 @@ class _coco_F_0(object):
     @property
     def final_target_hit(self):
         return self.fun.final_target_hit
-
+_coco_F_0 = _coco_F0  # for backwards compatibility
 
 ff = FitnessFunctions()
