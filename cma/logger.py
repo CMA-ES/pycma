@@ -2050,21 +2050,17 @@ class CMADataLogger(interfaces.BaseDataLogger):
 
         symlog = xsemilog or (xsemilog is None and remark and remark.startswith('mean'))
         annotate = dat_x.shape[1] < cma_logger_plot_x_annotation_lines_limit
-        # modify fake last entry in x for line extension-annotation
+        _x = _monotone_abscissa(dat_x[:, iabscissa], iabscissa)
         if annotate:
-            minxend = int(1 + 1.07 * dat_x[-2, iabscissa])
-            # write y-values for individual annotation into dat_x
-            dat_x[-1, iabscissa] = minxend  # TODO: should be ax[1]
+            # Use the full run length for the connector after a restart.
+            _x[-1] = int(1 + 1.07 * _x[-2])
             idx = np.argsort(dat_x[-2, 5:])
             if symlog:
                 dat_x[-1, 5:] = dat_x[-2, 5:]  # set horizontal
             else:
                 dat_x[-1, 5 + idx] = np.linspace(np.min(dat_x[:, 5:]),
                             np.max(dat_x[:, 5:]), dat_x.shape[1] - 5)
-        else:
-            minxend = 0
         self._enter_plotting()
-        _x = _monotone_abscissa(dat_x[:, iabscissa], iabscissa)
         lines = plot(_x, dat_x[:, 5:], '-')
         if symlog:
             _d = dat_x[:, 5:]
@@ -2093,17 +2089,27 @@ class CMADataLogger(interfaces.BaseDataLogger):
                 array([ax[2] + 1e-6, ax[3] - 1e-6]), 'k-')
             # plot(array([dat_x[-1, iabscissa], ax[1]]),
             #      reshape(array([dat_x[-1,5:], yy[idx2]]).flatten(), (2,4)), '-k')
+            labels = []
             for i in cma_logger_plot_x_annotate_idx:
                 # TODOqqq: annotate phenotypic value!?
-                # text(ax[1], yy[i], 'x(' + str(idx[i]) + ')=' + str(dat_x[-2,5+idx[i]]))
                 if i >= len(idx):
                     break
-                text(_x[-1], dat_x[-1, 5 + i],
+                labels.append(text(_x[-1], dat_x[-1, 5 + i],
                     ('' + str(i) + ': ' if annotations is None
                         else str(i) + ':' + annotations[i] + "=")
                     + utils.num2str(dat_x[-2, 5 + i],
                                     significant_digits=2,
-                                    desired_length=4))
+                                    desired_length=4)))
+            if labels:
+                axes = gca()
+                label_width = max(label.get_window_extent().width for label in labels)
+                width = axes.bbox.width
+                available = width - label_width - 2  # leave two pixels at the right edge
+                left, right = axes.get_xlim()
+                if available > 0 and left < _x[-1] < right:
+                    right_with_labels = left + (_x[-1] - left) * width / available
+                    if right_with_labels > right:
+                        axes.set_xlim(left, right_with_labels)
         smartlogygrid()
         i = 2  # find smallest i where iteration count differs (in case the same row appears twice)
         while i < len(dat.f) and dat.f[-i][0] == dat.f[-1][0]:

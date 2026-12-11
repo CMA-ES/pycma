@@ -91,6 +91,43 @@ def feed_for_resume_doctest():
 
     """
 
+def test_logger_restart_annotations():
+    """Variable labels fit the subplot and use the full restart history.
+
+    >>> from cma.test import test_logger_restart_annotations
+    >>> test_logger_restart_annotations()
+
+    """
+    try:
+        from matplotlib import pyplot
+    except ImportError:
+        return
+    import cma
+    import numpy as np
+
+    iterations = [1, 100, 200, 1, 100, 200, 1, 30, 60]
+    metadata = np.column_stack((iterations, 10 * np.arange(9), np.ones((9, 3))))
+    values = np.geomspace(1, 1e-9, len(iterations))
+    observations = np.column_stack((metadata, -values, values, 1 + values))
+    logger = cma.CMADataLogger()
+    logger.x = np.vstack((observations, observations[-1]))
+    logger.f = metadata
+    logger.skip_finalize_plotting = True
+    with pyplot.rc_context():
+        figure, axes = pyplot.subplots(figsize=(2.38, 4.11))
+        try:
+            logger._plot_x(xsemilog=True)
+            figure.canvas.draw()
+            last, label_x = axes.lines[0].get_xdata()[-2:]
+            assert last == 458
+            assert label_x == int(1 + 1.07 * last)
+            assert len(axes.texts) == 3
+            for label in axes.texts:
+                assert label.get_window_extent().x1 < axes.bbox.x1
+        finally:
+            pyplot.close(figure)
+
+
 def test_result_equality():
     """Independently computed results compare by their current field values.
 
