@@ -1991,7 +1991,7 @@ class CMADataLogger(interfaces.BaseDataLogger):
         if annotations is None:
             annotations = self.persistent_communication_dict.get('variable_annotations')
         import matplotlib
-        from matplotlib.pyplot import plot, yscale, text, axis, title
+        from matplotlib.pyplot import plot, yscale, text, axis, title, gca
         dat = self  # for convenience and historical reasons
         if callable(last_plot_arguments.get('xtransform', None)):
             dat_x = dat.x.copy()
@@ -2048,35 +2048,42 @@ class CMADataLogger(interfaces.BaseDataLogger):
             if xsemilog is None:
                 xsemilog = True  # normalization assumes that zero is meaningful
 
+        symlog = xsemilog or (xsemilog is None and remark and remark.startswith('mean'))
+        annotate = dat_x.shape[1] < cma_logger_plot_x_annotation_lines_limit
         # modify fake last entry in x for line extension-annotation
-        if dat_x.shape[1] < cma_logger_plot_x_annotation_lines_limit:
+        if annotate:
             minxend = int(1 + 1.07 * dat_x[-2, iabscissa])
             # write y-values for individual annotation into dat_x
             dat_x[-1, iabscissa] = minxend  # TODO: should be ax[1]
-            if xsemilog or (xsemilog is None and remark and remark.startswith('mean')):
+            idx = np.argsort(dat_x[-2, 5:])
+            if symlog:
                 dat_x[-1, 5:] = dat_x[-2, 5:]  # set horizontal
-                idx = np.arange(dat_x.shape[1] - 5)
             else:
-                idx = np.argsort(dat_x[-2, 5:])
-                # idx2 = np.argsort(idx)
                 dat_x[-1, 5 + idx] = np.linspace(np.min(dat_x[:, 5:]),
                             np.max(dat_x[:, 5:]), dat_x.shape[1] - 5)
         else:
             minxend = 0
         self._enter_plotting()
         _x = _monotone_abscissa(dat_x[:, iabscissa], iabscissa)
-        plot(_x, dat_x[:, 5:], '-')
-        if xsemilog or (xsemilog is None and remark and remark.startswith('mean')):
+        lines = plot(_x, dat_x[:, 5:], '-')
+        if symlog:
             _d = dat_x[:, 5:]
-            _d_pos = np.abs(_d[_d != 0])
-            if len(_d_pos):
-                if utils.version_diff(matplotlib.__version__, '3.3') >= 0:
-                    # a terrible interface change that swallows the new/old parameter and breaks code
-                    yscale('symlog', linthresh=np.min(_d_pos))  # see matplotlib.scale.SymmetricalLogScale
-                else:  # old kwarg
-                    yscale('symlog', linthreshy=np.min(_d_pos))
-            smartlogygrid(linthresh=np.min(_d_pos))
-        if dat_x.shape[1] < cma_logger_plot_x_annotation_lines_limit:  # annotations
+            _d_pos = np.abs(_d[np.isfinite(_d) & (_d != 0)])
+            linthresh = np.min(_d_pos) if len(_d_pos) else 1
+            if utils.version_diff(matplotlib.__version__, '3.3') >= 0:
+                yscale('symlog', linthresh=linthresh)
+            else:  # old kwarg
+                yscale('symlog', linthreshy=linthresh)
+            if annotate and len(lines) > 1:
+                # Space labels in the displayed scale, then extend the lines to them.
+                transform = gca().yaxis.get_transform()
+                lower, upper = sorted(transform.transform(gca().get_ylim()))
+                positions = np.linspace(lower, upper, len(lines) + 2)[1:-1]
+                dat_x[-1, 5 + idx] = transform.inverted().transform(positions)
+                for line, values in zip(lines, dat_x[:, 5:].T):
+                    line.set_ydata(values)
+            smartlogygrid(linthresh=linthresh)
+        if annotate:
             ax = array(axis())
             axis(ax)
             # yy = np.linspace(ax[2] + 1e-6, ax[3] - 1e-6, dat_x.shape[1] - 5)
