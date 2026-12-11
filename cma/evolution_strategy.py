@@ -1985,9 +1985,7 @@ class CMAEvolutionStrategy(interfaces.OOOptimizer):
                 multiplier for internal sample width (standard
                 deviation)
             `gradf`
-                gradient function, ``gradf(x)`` returns a one-dimensional
-                vector with one entry per coordinate of ``x``, hence
-                ``len(gradf(x)) == len(x)``. If
+                gradient, ``len(gradf(x)) == len(x)``, if
                 ``gradf is not None`` the third solution in the
                 returned list is "sampled" in supposedly Newton
                 direction ``np.dot(C, gradf(xmean, *args))``.
