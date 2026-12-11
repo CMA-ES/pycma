@@ -5673,8 +5673,8 @@ def fmin(objective_function, x0, sigma0, *posargs, **kwargs):
             es.all_stoppings = _all_stoppings
             es.all_best = _all_best
 
-            show_result = bool(opts['verb_disp'])
-            if show_result:
+            # final message
+            if opts['verb_disp'] > 0:
                 fbestever = _all_best[0].f
                 es._display_termination(irun, time.asctime(time.localtime()))
                 # Preserve the stop check performed by result_pretty's result access.
@@ -5686,7 +5686,7 @@ def fmin(objective_function, x0, sigma0, *posargs, **kwargs):
                     or 'ftarget' in es.stop()
                     or 'maxfevals' in es.stop(check=False)
                     or 'callback' in es.stop(check=False)):
-                if show_result:
+                if opts['verb_disp'] > 0:
                     es._display_result(fbestever)
                 break
             opts['verb_append'] = es.countevals
