@@ -199,15 +199,15 @@ def gradient_shape_doctest():
     >>> ask_with_gradient([2.0], bounds=[0.0, 1.0])
     Traceback (most recent call last):
     ...
-    ValueError: gradf must return a gradient with shape (3,), got (1,)
+    ValueError: CMAEvolutionStrategy.ask: argument gradf must return a gradient with shape (3,), got (1,)
     >>> ask_with_gradient([[1.0], [2.0], [3.0]])
     Traceback (most recent call last):
     ...
-    ValueError: gradf must return a gradient with shape (3,), got (3, 1)
+    ValueError: CMAEvolutionStrategy.ask: argument gradf must return a gradient with shape (3,), got (3, 1)
     >>> ask_with_gradient([1.0, 2.0], fixed_variables={0: 0.0})
     Traceback (most recent call last):
     ...
-    ValueError: gradf must return a gradient with shape (3,), got (2,)
+    ValueError: CMAEvolutionStrategy.ask: argument gradf must return a gradient with shape (3,), got (2,)
     >>> samples = ask_with_gradient([1.0, 2.0, 3.0], fixed_variables={0: 0.0})
     >>> all(sample.shape == (3,) and sample[0] == 0 for sample in samples)
     True
