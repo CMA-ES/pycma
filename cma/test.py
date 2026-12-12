@@ -176,6 +176,44 @@ def test_tolstagnation_default_with_constraints():
     >>> X = es_tell_keep.ask()
     >>> es_tell_keep.tell2(X, [cma.ff.sphere(x) for x in X], [cons(x) for x in X])
     >>> assert es_tell_keep.opts['tolstagnation'] == 77, es_tell_keep.opts['tolstagnation']
+    >>> es_eq = cma.CMAEvolutionStrategy([2, 2], 0.5, {'verbose': -9})
+    >>> default_value = es_eq.opts['tolstagnation']
+    >>> es_eq = cma.CMAEvolutionStrategy(
+    ...     [2, 2], 0.5, {'tolstagnation': default_value, 'verbose': -9})
+    >>> X = es_eq.ask()
+    >>> es_eq.tell2(X, [cma.ff.sphere(x) for x in X], [cons(x) for x in X])
+    >>> assert es_eq.opts['tolstagnation'] == default_value, es_eq.opts['tolstagnation']
+
+    """
+
+
+def test_options_is_default():
+    """`CMAOptions.is_default` records at initialization whether an option
+    has its default value and reports `False` after any later assignment.
+
+    >>> import cma
+    >>> es = cma.CMAEvolutionStrategy([2, 2], 0.5, {'verbose': -9})
+    >>> assert es.opts.is_default('tolstagnation')
+    >>> value = es.opts['tolstagnation']
+    >>> assert value > 0
+    >>> es_equal = cma.CMAEvolutionStrategy(
+    ...     [2, 2], 0.5, {'tolstagnation': value, 'verbose': -9})
+    >>> assert es_equal.opts['tolstagnation'] == value
+    >>> assert not es_equal.opts.is_default('tolstagnation')
+    >>> es_other = cma.CMAEvolutionStrategy(
+    ...     [2, 2], 0.5, {'tolstagnation': value + 1, 'verbose': -9})
+    >>> assert not es_other.opts.is_default('tolstagnation')
+    >>> assert es_other.opts.is_default('popsize')
+    >>> es.opts['tolstagnation'] = value  # same value, but assigned
+    >>> assert not es.opts.is_default('tolstagnation')
+    >>> es = cma.CMAEvolutionStrategy([2, 2], 0.5, {'verbose': -9})
+    >>> _ = es.opts.set('tolstagnation', 5)
+    >>> assert not es.opts.is_default('tolstagnation')
+    >>> es = cma.CMAEvolutionStrategy([2, 2], 0.5, {'verbose': -9})
+    >>> es.opts.update({'tolstagnation': 5})
+    >>> assert not es.opts.is_default('tolstagnation')
+    >>> assert not cma.CMAOptions({'tolstagnation': 5}).is_default('tolstagnation')
+    >>> assert cma.CMAOptions().is_default('tolstagnation')
 
     """
 

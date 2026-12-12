@@ -389,24 +389,61 @@ class CMAOptions(dict):
         # getting rid of the u of u"name" by str(u"name")
         # return dict(cma_default_options)
 
-    def is_default(self, key, loc=None):
-        """return `True` if the value of option `key` equals its default.
+    @staticmethod
+    def _equal(a, b):
+        """return `True` if `a` and `b` are equal, also for array values"""
+        with _warnings.catch_warnings():
+            _warnings.simplefilter('ignore')
+            try:
+                return bool(np.all(a == b))
+            except Exception:
+                return False
 
-        The default value is evaluated in the environment `loc`, which
-        needs to define ``N`` and ``popsize`` for options that depend on
-        them, see `eval`.
+    def is_default(self, key):
+        """return `True` if option `key` has its default value.
+
+        The result is determined when the options are initially processed
+        by the first call of `evalall`, which compares the value given by the user (before
+        evaluation) with the default value. Hence a value that is
+        explicitly given counts as not default, also when it equals the
+        evaluated default value. Setting an option afterwards, for example
+        with ``opts[key] = value``, `set` or `update`, makes
+        `is_default` return `False` for this option.
+
+        Before the options are processed, the current value is compared
+        with the default value.
 
         >>> import cma
-        >>> loc = {'N': 3, 'popsize': 8}
-        >>> o = cma.CMAOptions({'tolstagnation': 7})
-        >>> o.is_default('tolstagnation', loc)
+        >>> es = cma.CMAEvolutionStrategy(3 * [0], 1, {'verbose': -9})
+        >>> es.opts.is_default('tolstagnation')
+        True
+        >>> es.opts['tolstagnation'] = 0
+        >>> es.opts.is_default('tolstagnation')
         False
-        >>> o['tolstagnation'] = cma.CMAOptions()('tolstagnation', loc=loc)
-        >>> o.is_default('tolstagnation', loc)
+        >>> es = cma.CMAEvolutionStrategy(3 * [0], 1,
+        ...                               {'tolstagnation': 7, 'verbose': -9})
+        >>> es.opts.is_default('tolstagnation')
+        False
+        >>> es.opts.is_default('popsize')
         True
 
         """
-        return self(key, loc=loc) == CMAOptions()(key, loc=loc)
+        key = self.corrected_key(key)
+        if self._default_flags is None:  # not yet processed
+            return self._equal(self[key], CMAOptions.defaults()[key])
+        return self._default_flags.get(key, False)
+
+    def __setitem__(self, key, value):
+        """set `key` and flag the option as not default, see `is_default`"""
+        super(CMAOptions, self).__setitem__(key, value)
+        flags = getattr(self, '_default_flags', None)  # missing in __init__
+        if flags is not None:
+            flags[key] = False
+
+    def update(self, *args, **kwargs):
+        """like `dict.update`, but calls `__setitem__`"""
+        for key, value in dict(*args, **kwargs).items():
+            self[key] = value
 
     @staticmethod
     def versatile_options():
@@ -544,6 +581,7 @@ class CMAOptions(dict):
                     self[correct_key] = self.pop(key)
         # self.evaluated = False  # would become an option entry
         self._lock_setting = False
+        self._default_flags = None  # set by `evalall`, see `is_default`
         self._attributes = self.__dict__.copy()  # are not valid keys
         self._attributes['_attributes'] = len(self._attributes)
 
@@ -622,7 +660,8 @@ class CMAOptions(dict):
         self.check()
         for key in CMAOptions.defaults():
             if key not in self:
-                self[key] = CMAOptions.defaults()[key]
+                super(CMAOptions, self).__setitem__(
+                    key, CMAOptions.defaults()[key])
         return self
 
     @property
@@ -719,7 +758,7 @@ class CMAOptions(dict):
         if correct_key:
             # in_key = key  # for debugging only
             key = self.corrected_key(key)
-        self[key] = self(key, default, loc)
+        super(CMAOptions, self).__setitem__(key, self(key, default, loc))
         return self[key]
 
     def evalall(self, loc=None, defaults=None):
@@ -733,6 +772,11 @@ class CMAOptions(dict):
             defaults = cma_default_options  # has no effect unless the key is wrong?
         # TODO: this needs rather the parameter N instead of loc
         if 'N' in loc:  # TODO: __init__ of CMA can be simplified
+            flags = self._default_flags  # keep the result of the first call
+            if flags is None:  # compare before evaluating the values
+                flags = dict((k, self._equal(self[k], defaults[k]))
+                             for k in (self.corrected_key(k_) for k_ in self)
+                             if not k.startswith('_'))
             popsize = self('popsize', defaults['popsize'], loc)
             for k in list(self.keys()):
                 k = self.corrected_key(k)
@@ -740,6 +784,7 @@ class CMAOptions(dict):
                     continue
                 self.eval(k, defaults[k],
                           {'N':loc['N'], 'popsize':popsize})
+            self._default_flags = flags
         self._lock_setting = True
         return self
 

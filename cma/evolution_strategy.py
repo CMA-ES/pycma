@@ -3787,8 +3787,7 @@ class CMAEvolutionStrategy(interfaces.OOOptimizer):
 
     def _set_default_tolstagnation_zero(self):
         """set option `tolstagnation` to zero, if it has its default value"""
-        if self.opts.is_default('tolstagnation',
-                                {'N': self.N, 'popsize': self.opts['popsize']}):
+        if self.opts.is_default('tolstagnation'):
             self.opts['tolstagnation'] = 0
 
     def _tear_up_constraints_handling(self):
