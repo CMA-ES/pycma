@@ -307,8 +307,8 @@ class CMAOptions(dict):
     """a dictionary with the available options and their default values
     for class `CMAEvolutionStrategy`.
 
-    ``CMAOptions()`` returns a `dict` with all available options and their
-    default values with a comment string.
+    ``CMAOptions()`` copies all available options and their current defaults
+    into a separate dictionary.
 
     ``CMAOptions('verb')`` returns a subset of recognized options that
     contain 'verb' in there keyword name or (default) value or
@@ -320,8 +320,8 @@ class CMAOptions(dict):
     Option values can be "written" in a string and, when passed to `fmin2`
     or `CMAEvolutionStrategy`, are evaluated using "N" and "popsize" as
     known values for dimension and population size (sample size, number
-    of new solutions per iteration). All default option values are given
-    as such a string.
+    of new solutions per iteration). Built-in defaults use these strings
+    to include a description.
 
     Details
     -------
@@ -355,12 +355,27 @@ class CMAOptions(dict):
     is a shortcut for ``cma.CMAOptions().match('tol')`` that returns all
     options that contain 'tol' in their name or description.
 
-    To set an option::
+    To set options for an individual optimizer, pass a dictionary of
+    options when you create it::
 
         import cma
-        opts = cma.CMAOptions()
-        opts.set('tolfun', 1e-12)
-        opts['tolx'] = 1e-11
+        opts = cma.CMAOptions(tolfun=1e-12, tolx=1e-11)
+        es = cma.CMAEvolutionStrategy([1, 1], 0.5, opts)
+
+    To preset a default in the current Python process, edit the shared
+    dictionary returned by `CMAOptions.defaults`. New options and optimizers
+    use the changed default. Existing instances keep their values, and
+    explicitly supplied options take precedence. Save the original value
+    if you need to restore it afterwards.
+
+    >>> import cma
+    >>> original = cma.CMAOptions.defaults()['verb_disp_overwrite']
+    >>> try:
+    ...     cma.CMAOptions.defaults()['verb_disp_overwrite'] = 123
+    ...     cma.CMAOptions()('verb_disp_overwrite')
+    ... finally:
+    ...     cma.CMAOptions.defaults()['verb_disp_overwrite'] = original
+    123
 
     todo: this class is overly complex and should be re-written, possibly
     with reduced functionality.
@@ -383,7 +398,12 @@ class CMAOptions(dict):
 
     @staticmethod
     def defaults():
-        """return a dictionary with default option values and description"""
+        """Return the shared defaults for the current Python process.
+
+        Assignments to this dictionary change defaults for subsequently
+        created options and optimizers. Use ``CMAOptions()`` to get a
+        separate options dictionary.
+        """
         return cma_default_options
         # return dict((str(k), str(v)) for k, v in cma_default_options_().items())
         # getting rid of the u of u"name" by str(u"name")
