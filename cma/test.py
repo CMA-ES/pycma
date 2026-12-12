@@ -220,7 +220,7 @@ def test_find_feasible_preserves_es_best():
     ...                       options={'seed': 1, 'verbose': -9})
     >>> assert es.best.f >= 10, es.best.f
     >>> assert es.best.evalsall == es.countevals, (es.best.evalsall, es.countevals)
-    >>> cfun = cma.ConstrainedFitnessAL(fun, lambda x: [1.0], logging=False)
+    >>> cfun = cma.ConstrainedFitnessAL(fun, lambda x: [1.0 + x[0]**2], logging=False)
     >>> es2 = cma.CMAEvolutionStrategy([0, 0], 0.5, {'maxiter': 2, 'verbose': -9})
     >>> es2 = es2.optimize(cfun, callback=cfun.update)
     >>> best_x, best_f, best_evals = es2.best.get()
