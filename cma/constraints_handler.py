@@ -1067,6 +1067,7 @@ class ConstrainedFitnessAL(object):
               assuming that update was called on purpose?
               When method is not best, it should work without even call self(xfavorite).
         """
+        es._set_default_tolstagnation_zero()
         if not len(self.F) == len(self.G) == len(self.F_plus_sum_al_G):
             _warnings.warn("len(F, G, F_plus_sum_al_G) = ({0}, {1}, {2}) differ."
                            "This is probably a bug!".format(

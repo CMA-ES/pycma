@@ -124,6 +124,73 @@ def test_result_equality():
     """
 
 
+def test_tolstagnation_default_with_constraints():
+    """Default `tolstagnation` is set to 0 for constrained interfaces.
+
+    >>> import cma
+    >>> def cons(x): return [1 - x[0]]
+    >>> _, es = cma.fmin2(cma.ff.sphere, [2, 2], 0.5,
+    ...                   {'maxiter': 1, 'verbose': -9}, constraints=cons)
+    >>> assert es.opts['tolstagnation'] == 0, es.opts['tolstagnation']
+    >>> _, es_keep = cma.fmin2(cma.ff.sphere, [2, 2], 0.5,
+    ...                        {'maxiter': 1, 'tolstagnation': 123, 'verbose': -9},
+    ...                        constraints=cons)
+    >>> assert es_keep.opts['tolstagnation'] == 123, es_keep.opts['tolstagnation']
+    >>> cfun = cma.ConstrainedFitnessAL(cma.ff.sphere, cons, logging=False)
+    >>> es_opt = cma.CMAEvolutionStrategy([2, 2], 0.5, {'maxiter': 1, 'verbose': -9})
+    >>> _ = es_opt.optimize(cfun, callback=cfun.update)
+    >>> assert es_opt.opts['tolstagnation'] == 0, es_opt.opts['tolstagnation']
+    >>> es_tell = cma.CMAEvolutionStrategy([2, 2], 0.5, {'verbose': -9})
+    >>> X = es_tell.ask()
+    >>> es_tell.tell2(X, [cma.ff.sphere(x) for x in X], [cons(x) for x in X])
+    >>> assert es_tell.opts['tolstagnation'] == 0, es_tell.opts['tolstagnation']
+    >>> es_tell_keep = cma.CMAEvolutionStrategy([2, 2], 0.5,
+    ...                                         {'tolstagnation': 77, 'verbose': -9})
+    >>> X = es_tell_keep.ask()
+    >>> es_tell_keep.tell2(X, [cma.ff.sphere(x) for x in X], [cons(x) for x in X])
+    >>> assert es_tell_keep.opts['tolstagnation'] == 77, es_tell_keep.opts['tolstagnation']
+    >>> es_eq = cma.CMAEvolutionStrategy([2, 2], 0.5, {'verbose': -9})
+    >>> default_value = es_eq.opts['tolstagnation']
+    >>> es_eq = cma.CMAEvolutionStrategy(
+    ...     [2, 2], 0.5, {'tolstagnation': default_value, 'verbose': -9})
+    >>> X = es_eq.ask()
+    >>> es_eq.tell2(X, [cma.ff.sphere(x) for x in X], [cons(x) for x in X])
+    >>> assert es_eq.opts['tolstagnation'] == default_value, es_eq.opts['tolstagnation']
+
+    """
+
+
+def test_options_is_default():
+    """`CMAOptions.is_default` records at initialization whether an option
+    has its default value and reports `False` after any later assignment.
+
+    >>> import cma
+    >>> es = cma.CMAEvolutionStrategy([2, 2], 0.5, {'verbose': -9})
+    >>> assert es.opts.is_default('tolstagnation')
+    >>> value = es.opts['tolstagnation']
+    >>> assert value > 0
+    >>> es_equal = cma.CMAEvolutionStrategy(
+    ...     [2, 2], 0.5, {'tolstagnation': value, 'verbose': -9})
+    >>> assert es_equal.opts['tolstagnation'] == value
+    >>> assert not es_equal.opts.is_default('tolstagnation')
+    >>> es_other = cma.CMAEvolutionStrategy(
+    ...     [2, 2], 0.5, {'tolstagnation': value + 1, 'verbose': -9})
+    >>> assert not es_other.opts.is_default('tolstagnation')
+    >>> assert es_other.opts.is_default('popsize')
+    >>> es.opts['tolstagnation'] = value  # same value, but assigned
+    >>> assert not es.opts.is_default('tolstagnation')
+    >>> es = cma.CMAEvolutionStrategy([2, 2], 0.5, {'verbose': -9})
+    >>> _ = es.opts.set('tolstagnation', 5)
+    >>> assert not es.opts.is_default('tolstagnation')
+    >>> es = cma.CMAEvolutionStrategy([2, 2], 0.5, {'verbose': -9})
+    >>> es.opts.update({'tolstagnation': 5})
+    >>> assert not es.opts.is_default('tolstagnation')
+    >>> assert not cma.CMAOptions({'tolstagnation': 5}).is_default('tolstagnation')
+    >>> assert cma.CMAOptions().is_default('tolstagnation')
+
+    """
+
+
 def test_negative_weights_respect_cma_on():
     """`finalize_negative_weights` respects `CMA_on`, `CMA_rankone`, `CMA_rankmu`.
 
