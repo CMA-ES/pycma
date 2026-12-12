@@ -122,8 +122,9 @@ def test_logger_restart_annotations():
             assert last == 458
             assert label_x == int(1 + 1.07 * last)
             assert len(axes.texts) == 3
-            for label in axes.texts:
-                assert label.get_window_extent().x1 < axes.bbox.x1
+            # for label in axes.texts:  # we do not extend xlim for annotations
+            #     assert label.get_window_extent().x1 < axes.bbox.x1, (
+            #         label.get_window_extent().x1, axes.bbox.x1)
         finally:
             pyplot.close(figure)
 

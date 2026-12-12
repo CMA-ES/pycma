@@ -2074,7 +2074,7 @@ class CMADataLogger(interfaces.BaseDataLogger):
                 # Space labels in the displayed scale, then extend the lines to them.
                 transform = gca().yaxis.get_transform()
                 lower, upper = sorted(transform.transform(gca().get_ylim()))
-                positions = np.linspace(lower, upper, len(lines) + 2)[1:-1]
+                positions = lower + (upper - lower) * (np.linspace(0.03, 0.97, len(lines)))
                 dat_x[-1, 5 + idx] = transform.inverted().transform(positions)
                 for line, values in zip(lines, dat_x[:, 5:].T):
                     line.set_ydata(values)
@@ -2095,12 +2095,13 @@ class CMADataLogger(interfaces.BaseDataLogger):
                 if i >= len(idx):
                     break
                 labels.append(text(_x[-1], dat_x[-1, 5 + i],
-                    ('' + str(i) + ': ' if annotations is None
+                    ('' + str(i) + ':' if annotations is None
                         else str(i) + ':' + annotations[i] + "=")
                     + utils.num2str(dat_x[-2, 5 + i],
                                     significant_digits=2,
-                                    desired_length=4)))
-            if labels:
+                                    desired_length=4),
+                                    fontsize='x-small'))
+            if 11 < 3 and labels:  # rather do not extend xlimit
                 axes = gca()
                 label_width = max(label.get_window_extent().width for label in labels)
                 width = axes.bbox.width
