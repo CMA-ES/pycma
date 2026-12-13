@@ -826,12 +826,16 @@ class DiagonalDecoding(AdaptiveDecoding):
 
         Large increasing updates are bounded before exponentiation.
 
+        >>> import warnings
+        >>> import numpy as np
+        >>> from cma.transformations import DiagonalDecoding
         >>> decoding = DiagonalDecoding(2)
-        >>> with np.errstate(over='raise'), _warnings.catch_warnings():
-        ...     _warnings.filterwarnings('ignore', message='clipped exponential update')
+        >>> with np.errstate(over='raise'), warnings.catch_warnings():
+        ...     warnings.filterwarnings('ignore', message='clipped exponential update')
         ...     decoding.update([[50., 0.]], [1.], integer_indices=(0,))
         >>> np.allclose(decoding.scaling, [1250.5, np.exp(-0.5)])
         True
+
         """
         self._init_(vectors[0])
         self.is_identity = False
