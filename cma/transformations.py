@@ -873,11 +873,23 @@ class DiagonalDecoding(AdaptiveDecoding):
         z2_average = np.dot(weights, z2)  # dim-dimensional vector
         # 1 + w (z2 - 1) ~ exp(w (z2 - 1)) = exp(w z2 - w)
         log_facs = (z2_average - sum(weights)) / 2.0
+            # remark that exp(log(2) * x) = 2**x
+            # without log(2) we have that exp(z2 - 1) = z2 iff z2 = 1
+            #     and always exp(z2 - 1) >= z2
+            # with log(2) we also have that exp(z2 - 1) = z2 if z2 = 2
+            #   (and exp(z2 - 1) <= z2 iff z2 in [1, 2]
+            #    and also exp(z2 - 1) = 1/2 if z2 = min z2 = 0)
+
+        # z2=0, w=-1, d=log(2) => exp(d w (0 - 1)) = 2 = 1 + w (0 - 1)
+        # z2=2, w=1, d=log(2) => exp(d w (2 - 1)) = 2 = 1 + w (2 - 1)
         facs = np.empty_like(log_facs)
         clipped = np.zeros(log_facs.shape, dtype=bool)
         growing = log_facs > 0
         if np.any(growing):
+            # remark: when z2 < 1 we have max(abs(z2 - 1)) <= 1 => max_facs <= 1.5
+            # TODO: generally, a percentile instead of the max seems preferable
             max_facs = np.max(np.abs(z2[:, growing] - 1), axis=0) / 2.0 + 1
+            # bound exp((z2average - 1) / 2) by 1 + max(|z2 - 1|) / 2
             exceeds = log_facs[growing] > np.log(max_facs)
             if np.any(exceeds):
                 clipped[growing] = exceeds
@@ -886,7 +898,17 @@ class DiagonalDecoding(AdaptiveDecoding):
                                   np.flatnonzero(clipped), log_facs[clipped],
                                   max_facs[exceeds]))
                 facs[clipped] = max_facs[exceeds]
-        np.exp(log_facs, out=facs, where=~clipped)
+
+            # because 1 + eta (z^2 - 1) < max(z^2, 1) if eta < 1
+            # we want for exp(eta (z^2 - 1)) ~ 1 + eta (z^2 - 1):
+            #   exp(eta (z^2 - 1)) < z^2  <=>  eta < log z^2 / (z^2 - 1)
+            # where eta := sum w^+, z^2 := sum w^+ zi^2 / eta
+            # remark: for z^2 \to+ 1, eta_max \to- log z^2 / (z^2 - 1) = 1
+
+        try:
+            np.exp(log_facs, out=facs, where=~clipped)  # since numpy 1.7 2013
+        except TypeError:
+            facs[~clipped] = np.exp(log_facs[~clipped])
         if ignore_indices is None or len(ignore_indices) == 0:
             self.scaling *= facs
         else:  # do not update all variables
