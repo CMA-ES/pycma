@@ -45,6 +45,7 @@ CMA-ES algorithm that includes the handling of
   * [Noise handling notebook](https://github.com/CMA-ES/pycma/tree/development/notebooks/notebook-usecases-noise.ipynb)
 
 * [API Documentation](http://cma-es.github.io/apidocs-pycma)
+* [Nonlinear least squares with JANUS](cma/janus.py) shows how to use per-observation residuals to guide a subset of the candidates via `CMAEvolutionStrategy.inject`.
 
 * [Hints for how to use this (kind of) optimization module in practice](http://cma-es.github.io/cmaes_sourcecode_page.html#practical)
 
