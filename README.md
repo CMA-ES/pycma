@@ -99,6 +99,45 @@ The long way:
 It may be necessary to replace ``pip`` with ``python -m pip`` and/or prefixing
 either of these with ``sudo``.
 
+## COCO regression benchmarks
+
+The scripts in `tools/` run [COCO](https://coco-platform.org/) benchmarks and
+compare their results. Use separate environments for the baseline and candidate.
+Install the appropriate `cma` checkout and the optional tools in each environment.
+
+```sh
+python -m pip install -e /path/to/cma-checkout
+python -m pip install coco-experiment cocopp comocma
+```
+
+Use the same experiment script for both versions. Record the baseline first.
+
+```sh
+python /path/to/pycma/tools/coco_experiment.py --output-dir baseline --algorithm baseline
+```
+
+Switch to the candidate environment and record the comparison run.
+
+```sh
+python /path/to/pycma/tools/coco_experiment.py --output-dir candidate --algorithm candidate
+```
+
+The runner prints which `cma` installation it imports. It runs `bbob` and
+`bbob-biobj` by default. Repeat `--suite` to choose other COCO suites.
+`--budget` sets the maximum number of objective evaluations per dimension
+(default 1000). A small smoke test can add
+`--budget 30 --suite-options "dimensions: 2 function_indices: 1 instance_indices: 1-2"`.
+Keep the budget, seed, suite filters and dependency versions the same across
+runs.
+
+Post-process each suite separately. Add any previously recorded data for that
+suite as additional directories or archives.
+
+```sh
+python tools/coco_postprocess.py --output-dir reports/bbob baseline/bbob candidate/bbob
+python tools/coco_postprocess.py --output-dir reports/bbob-biobj baseline/bbob-biobj candidate/bbob-biobj
+```
+
 ## Version History
 
 * [Release ``4.6.0``](https://github.com/CMA-ES/pycma/releases/tag/r4.6.0)
