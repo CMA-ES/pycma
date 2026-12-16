@@ -45,7 +45,21 @@ CMA-ES algorithm that includes the handling of
   * [Noise handling notebook](https://github.com/CMA-ES/pycma/tree/development/notebooks/notebook-usecases-noise.ipynb)
 
 * [API Documentation](http://cma-es.github.io/apidocs-pycma)
+
 * [Nonlinear least squares with JANUS](cma/janus.py) shows how to use per-observation residuals to guide a subset of the candidates via `CMAEvolutionStrategy.inject`.
+
+  <details>
+  <summary>Watch CMA-ES and JANUS fit an exponential decay</summary>
+
+  ![CMA-ES and JANUS samples converge on the true amplitude and decay rate alongside a plot of median best loss.](notebooks/pics/janus.gif)
+
+  Both panels follow seed 1 at the same zoom. The curves show the median
+  best loss over 20 seeds. The shaded region marks the first 40 evaluations,
+  before JANUS starts injecting candidates.
+  Run `python -m tools.janus_visualizer` from the checkout with Matplotlib
+  and Pillow installed to [reproduce the animation](tools/janus_visualizer.py).
+
+  </details>
 
 * [Hints for how to use this (kind of) optimization module in practice](http://cma-es.github.io/cmaes_sourcecode_page.html#practical)
 
