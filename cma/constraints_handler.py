@@ -1027,12 +1027,18 @@ class ConstrainedFitnessAL(object):
         # we could compare self.best_feas.count with self.count_call
         # but can't really know whether count_call was done in the last iteration
         best_saved = getattr(es, 'best', None)
-        best_feas_count = self.best_feas.count_saved
-        if best_saved is not None:
+        if best_saved is not None:  # es.tell must not see aggregated g-values
             es.best = BestSolution(evals=getattr(es, 'countevals', None))
         try:
             self.finding_feasible = True
             self(es.result.xfavorite)  # register solution, check feasibility and update best
+            if not self.finding_feasible and best_saved is not None:
+                evals = getattr(es, 'countevals', None)  # xfavorite was feasible
+                best_saved.update(
+                    [es.result.xfavorite],
+                    getattr(es, 'sent_solutions', None),
+                    [self.F_plus_sum_al_G[-1] - self.foffset],
+                    1 if evals == 0 else evals)
             if self.finding_feasible:  # was set back to False when xfavorite was feasible
                 if aggregator:  # set objective
                     self.find_feasible_aggregator, aggregator_ = aggregator, self.find_feasible_aggregator
@@ -1040,11 +1046,24 @@ class ConstrainedFitnessAL(object):
                     while self.finding_feasible and not any(any(d == m for m in termination)
                                                             for d in es.stop()):
                         X = es.ask()
+                        i0 = len(self.F)
                         es.tell(X, [self(x) for x in X])
-                        self.update(es)  # calls fun if finding_feasible finished and method is not 'best'
+                        i1 = len(self.F)
+                        # update calls fun if finding_feasible finished and method is not 'best'
+                        F_G_Fplussumalg = self.update(es)
                         es.logger.add()  # relies on calling log_in_es during update
                         if self.finding_feasible:
+                            # we cannot update best_saved consistently, because we did not evaluate f
                             self._reset_arrays()
+                        elif best_saved is not None and F_G_Fplussumalg is not None:
+                            idx = [i for i in range(i0, i1)
+                                   if np.isfinite(F_G_Fplussumalg[-1][i])]
+                            if idx:
+                                best_saved.update(
+                                    [X[i - i0] for i in idx],
+                                    getattr(es, 'sent_solutions', None),
+                                    [F_G_Fplussumalg[-1][i] - self.foffset for i in idx],
+                                    getattr(es, 'countevals', None))
                 finally:
                     if aggregator:  # reset `find_feasible_aggregator` to original value
                         self.find_feasible_aggregator = aggregator_
@@ -1055,24 +1074,14 @@ class ConstrainedFitnessAL(object):
                 if hasattr(es, 'countevals'):
                     es.best.evalsall = es.countevals
                 es.best.compared += temp_best.compared
-                if (not self.finding_feasible
-                        and self.best_feas.count_saved != best_feas_count
-                        and self.best_feas.info is not None):
-                    evals = getattr(es, 'countevals', None)
-                    es.best.update(
-                        [self.best_feas.x],
-                        getattr(es, 'sent_solutions', None),
-                        [self.best_feas.info['f_al'] - self.foffset],
-                        1 if evals == 0 else evals,
-                    )
-                    if hasattr(es, 'countevals'):
-                        es.best.evalsall = es.countevals
         # warn when no feasible solution was found
         if self.best_feas.x is None or self.finding_feasible:
             _warnings.warn("ConstrainedFitnessAL.find_feasible: "
                            " No {0}feasible solution found, stop() == {1}".format(
                                "new " if self.best_feas.x is not None else "", es.stop()))
         assert self.best_feas.x is not None or self.finding_feasible, (self.best_feas, self.finding_feasible)
+        es.best_feasible = self.best_feas  # as in fmin_con2
+        es.con_archives = self.archives
         return self.best_feas.x
 
     @property
@@ -1108,6 +1117,9 @@ class ConstrainedFitnessAL(object):
               ignore (as for now) or update based on xfavorite by calling self(xfavorite),
               assuming that update was called on purpose?
               When method is not best, it should work without even call self(xfavorite).
+
+        Return the tuple ``(F, G, F_plus_sum_al_G)`` of the lists that were
+        reset in this call, or `None` when nothing was reset.
         """
         if not len(self.F) == len(self.G) == len(self.F_plus_sum_al_G):
             _warnings.warn("len(F, G, F_plus_sum_al_G) = ({0}, {1}, {2}) differ."
@@ -1133,6 +1145,7 @@ class ConstrainedFitnessAL(object):
             if self.al.count_initialized > s:
                 self._set_coefficient_counts += [self.count_updates]
         f, g = self._fg_values(es)
+        F_G_Fplussumalg = self.F, self.G, self.F_plus_sum_al_G
         self._reset_arrays()  # arrays are used only in _fg_values
         if np.isfinite(f):
             self.al.update(f, g)
@@ -1159,6 +1172,7 @@ class ConstrainedFitnessAL(object):
             if new_offset != self.foffset:
                 print(self.count_updates, self.foffset)
             self.foffset = new_offset
+        return F_G_Fplussumalg
 
     def log_in_es(self, es, f, g):
         """a hack to have something in the cma-logger divers plot.

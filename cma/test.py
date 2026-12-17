@@ -273,6 +273,21 @@ def test_find_feasible_preserves_es_best():
     >>> es3 = cma.CMAEvolutionStrategy([-1, 0], 0.5, {'verbose': -9})
     >>> _ = cfun3.find_feasible(es3)
     >>> assert es3.best.f == 11 and es3.best.evals == 1 and es3.best.evalsall == 0
+    >>> assert es3.best_feasible is cfun3.best_feas
+    >>> assert es3.con_archives is cfun3.archives
+
+    An infeasible start, `es.best` keeps the earlier best and is updated
+    with the f-values of the solutions evaluated once feasible.
+
+    >>> cfun4 = cma.ConstrainedFitnessAL(fun, cons, logging=False)
+    >>> es4 = cma.CMAEvolutionStrategy([-3, 3], 0.5, {'seed': 3, 'verbose': -9})
+    >>> es4.best.update([[0, 0]], None, [1e3], 0)  # earlier best, worse than 10
+    >>> x4 = cfun4.find_feasible(es4)
+    >>> assert cfun4.best_feas.x is not None
+    >>> assert es4.best.f < 1e3 and es4.best.f >= 10, es4.best.f
+    >>> assert es4.best.evalsall == es4.countevals
+    >>> assert es4.best_feasible is cfun4.best_feas
+    >>> assert es4.con_archives is cfun4.archives
 
     """
 
