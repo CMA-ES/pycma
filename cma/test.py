@@ -188,32 +188,63 @@ def test_tolstagnation_default_with_constraints():
 
 
 def test_options_is_default():
-    """`CMAOptions.is_default` records at initialization whether an option
-    has its default value and reports `False` after any later assignment.
+    """`CMAOptions.is_default` distinguishes options that were not passed
+    or passed with the nonevaluated default value or `None` from options
+    that were set explicitly, also to the evaluated default value.
 
     >>> import cma
+    >>> default = cma.CMAOptions()['tolstagnation']  # nonevaluated string
+    >>> def is_default(opts):
+    ...     return cma.CMAEvolutionStrategy(
+    ...         [2, 2], 0.5, dict(opts, verbose=-9)).opts.is_default('tolstagnation')
     >>> es = cma.CMAEvolutionStrategy([2, 2], 0.5, {'verbose': -9})
+    >>> value = es.opts['tolstagnation']  # evaluated default
+    >>> assert value > 0 and value != default
+    >>> assert is_default({})  # not passed
+    >>> assert is_default({'tolstagnation': default})  # default string
+    >>> assert is_default({'tolstagnation': None})
+    >>> assert not is_default({'tolstagnation': value})  # evaluated default
+    >>> assert not is_default({'tolstagnation': value + 1})
+    >>> assert is_default({'popsize': 9})
     >>> assert es.opts.is_default('tolstagnation')
-    >>> value = es.opts['tolstagnation']
-    >>> assert value > 0
-    >>> es_equal = cma.CMAEvolutionStrategy(
-    ...     [2, 2], 0.5, {'tolstagnation': value, 'verbose': -9})
-    >>> assert es_equal.opts['tolstagnation'] == value
-    >>> assert not es_equal.opts.is_default('tolstagnation')
-    >>> es_other = cma.CMAEvolutionStrategy(
-    ...     [2, 2], 0.5, {'tolstagnation': value + 1, 'verbose': -9})
-    >>> assert not es_other.opts.is_default('tolstagnation')
-    >>> assert es_other.opts.is_default('popsize')
     >>> es.opts['tolstagnation'] = value  # same value, but assigned
     >>> assert not es.opts.is_default('tolstagnation')
-    >>> es = cma.CMAEvolutionStrategy([2, 2], 0.5, {'verbose': -9})
-    >>> _ = es.opts.set('tolstagnation', 5)
+    >>> es.opts['tolstagnation'] = None
+    >>> assert not es.opts.is_default('tolstagnation')  # stays removed
+    >>> es.opts['tolstagnation'] = default  # stays removed as well
     >>> assert not es.opts.is_default('tolstagnation')
-    >>> es = cma.CMAEvolutionStrategy([2, 2], 0.5, {'verbose': -9})
-    >>> es.opts.update({'tolstagnation': 5})
-    >>> assert not es.opts.is_default('tolstagnation')
-    >>> assert not cma.CMAOptions({'tolstagnation': 5}).is_default('tolstagnation')
+
+    Setting a not yet removed option to `None` or its default string
+    keeps it default, any other assignment removes it.
+
+    >>> o = cma.CMAOptions({'tolstagnation': 7}).complement()
+    >>> assert not o.is_default('tolstagnation') and o.is_default('popsize')
+    >>> o['popsize'] = None
+    >>> assert o.is_default('popsize')
+    >>> o['popsize'] = cma.CMAOptions()['popsize']
+    >>> assert o.is_default('popsize')
+    >>> _ = o.set('popsize', 5)
+    >>> assert not o.is_default('popsize')
+    >>> o = cma.CMAOptions()
+    >>> o.update({'tolstagnation': 5})
+    >>> assert not o.is_default('tolstagnation')
     >>> assert cma.CMAOptions().is_default('tolstagnation')
+
+    Copies and pickles keep the information.
+
+    >>> import copy, pickle
+    >>> es = cma.CMAEvolutionStrategy([2, 2], 0.5, {'maxiter': 3, 'verbose': -9})
+    >>> for o in (es.opts.copy(), cma.CMAOptions(es.opts), copy.deepcopy(es.opts),
+    ...           pickle.loads(pickle.dumps(es.opts)),
+    ...           pickle.loads(es.pickle_dumps()).opts):
+    ...     assert isinstance(o, cma.CMAOptions)
+    ...     assert o.is_default('tolstagnation') and not o.is_default('maxiter')
+    >>> assert es.opts.settable.is_default('tolstagnation')
+    >>> o = cma.CMAOptions({'tolstagnation': 5})
+    >>> assert not o.copy().is_default('tolstagnation')
+    >>> assert not o.copy().complement().is_default('tolstagnation')
+    >>> assert o.copy().is_default('popsize')
+    >>> assert o.copy().complement().is_default('popsize')
 
     """
 
