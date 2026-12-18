@@ -500,20 +500,34 @@ class AugmentedLagrangian(object):
         assert self._initialized.dtype == 'bool'
 
     def set_coefficients(self, F, G):
-        """compute initial coefficients based on some f- and g-values.
+        """Estimate the initial Lagrange coefficients from sampled values.
 
-        The formulas to set the coefficients::
+        `F` contains the objective values. Each row of `G` contains
+        the constraint values for one sample. For the objective values
+        ``f``, a constraint column ``g``, and search-space dimension ``n``,
+        the coefficient proposals are::
 
-            lam = iqr(f) / (n * iqr(g))
-            mu = 2 * iqr(f) / (5 * n * (iqr(g) + iqr(g**2)))
+            eps = 1e-11 * (iqr(f) + 1)
+            lam = iqr(f) / (n * iqr(g) + eps)
+            mu = 2 * iqr(f) / (5 * n * (iqr(g) + 1e-6 * iqr(g**2) + eps))
 
-        are taken out of thin air and not thoroughly tested. They are
-        additionally protected against division by zero.
+        ``iqr`` is the interquartile range. The ``lam`` formula applies
+        to inequalities.
 
-        Each row of `G` represents the constraints of one sample measure.
+        A constraint is eligible for estimation if it is uninitialized
+        or its ``mu`` is zero. Inequalities also require more than 10%
+        positive sample values. An eligible constraint is marked as
+        initialized when its positive fraction is strictly between 10%
+        and 90%, or the coefficient update count ``self.count`` exceeds
+        ``n + 2``.
 
-        Set lam and mu until a population contains more than 10% infeasible
-        and more than 10% feasible at the same time. Afterwards, this at least...?...
+        Each eligible constraint uses the new ``mu`` proposal. If the
+        proposal is smaller than an existing positive ``mu``, the method
+        scales ``lam`` by the ratio of the proposal to the existing value
+        when 40% to 60% of samples are positive. For inequalities, only the
+        upper limit of 60% applies. Finally, the method can increase
+        ``mu`` toward ``lam / (1e-22 + max(abs(g)))``, with a cap of 20
+        times the proposal.
         """
         self.F, self.G = F, G  # versatile storage
         if self.mu is not None and all(self._initialized * (self.mu > 0)):
