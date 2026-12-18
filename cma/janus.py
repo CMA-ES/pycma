@@ -1,4 +1,4 @@
-"""JANUS infill for continuous nonlinear least squares.
+"""JANUS infill for continuous scalar and least-squares objectives.
 
 Fitting an exponential decay illustrates the interface. Each model evaluation
 returns a vector of signed errors in the same order as the observations.
@@ -28,6 +28,36 @@ residuals give no information, leaving all slots to the strategy.
 >>> assert covariance[0, 0] < covariance[1, 1] and np.isclose(np.trace(covariance), 1)
 >>> assert _fit(X, np.ones_like(X), 1.) == (None, None)
 
+For a scalar objective, use a single callback across generations. The
+objective can be negative and need not expose any residuals.
+
+>>> def objective(x):
+...     return np.dot(x, x) - 5
+>>> janus = JANUS()
+>>> opts = dict(seed=5, popsize=6, maxiter=12, verbose=-9, eval_final_mean=False)
+>>> xbest, es = cma.fmin2(objective, [1., 1.], 0.3, options=opts, callback=janus.inject)
+>>> assert es.countevals == 72
+>>> assert len(es.pop_injection_solutions) == 1
+>>> janus.inject(es)  # the same generation is ignored
+>>> assert len(es.pop_injection_solutions) == 1
+
+Alternatively call the same method just after tell. A new strategy (for
+example on restart) gets its own observation history.
+
+>>> es = cma.CMAEvolutionStrategy([1., 1.], 0.3, opts)
+>>> while not es.stop():
+...     X = es.ask()
+...     es.tell(X, [objective(x) for x in X])
+...     janus.inject(es)
+>>> assert np.allclose(xbest, es.result.xbest) and es.countevals == 72
+>>> from cma.janus import _scalar_proposal
+>>> X = np.random.RandomState(13).randn(12, 3)
+>>> f = np.sum((X - 0.25)**2, axis=1)
+>>> assert np.allclose(_scalar_proposal(X, f), 0.25, atol=1e-4)
+>>> assert np.allclose(_scalar_proposal(X, f), _scalar_proposal(X, 7 * f - 500))
+>>> assert _scalar_proposal(X, np.ones(len(X))) is None
+>>> assert _scalar_proposal(np.zeros_like(X), f) is None
+
 Existing injections take precedence. A rejected batch can be corrected
 without drawing or evaluating the population again.
 
@@ -41,6 +71,7 @@ Traceback (most recent call last):
 ValueError: sum of squared residuals must be finite
 >>> assert es.countiter == 0
 >>> search.tell(X, [x - 0.1 for x in X])
+>>> np.testing.assert_allclose([r for _, r in search._history], np.array(X) - 0.1)
 >>> es.inject([[0.1, 0.2]], force=True)
 >>> X = search.ask()
 >>> assert np.allclose(X[0], [0.1, 0.2]) and len(X) == 6
@@ -96,13 +127,102 @@ def _fit(points, residuals, damping):
     return points[best] - step, factor
 
 
+def _quadratic(z, y):
+    """Interpolate g.T z + z.T H z / 2 with the smallest correction to isotropic curvature."""
+    n, d = z.shape
+    gram = np.matmul(z, z.T)
+    trend = np.column_stack((z, 0.5 * np.diag(gram)))
+    # The kernel system needs one row per point plus d + 1 trend constraints.
+    system = np.zeros((n + d + 1, n + d + 1))
+    system[:n, :n] = 0.5 * gram**2
+    system[:n, n:] = trend
+    system[n:, :n] = trend.T
+    coeff = np.linalg.solve(system, np.r_[y, np.zeros(d + 1)])
+    g = coeff[n:-1]
+    h = np.matmul(z.T, coeff[:n, None] * z) + coeff[-1] * np.eye(d)
+    h = (h + h.T) / 2
+    error = np.matmul(z, g) + 0.5 * np.sum(np.matmul(z, h) * z, axis=1) - y
+    if np.max(np.abs(error)) > 1e-6:
+        raise np.linalg.LinAlgError("unstable quadratic interpolation")
+    return g, h
+
+
+def _scalar_proposal(points, scores):
+    """Make a damped Gauss-Newton proposal from recent scalar evaluations.
+
+    Fit a local quadratic around the best point. Its positive-curvature
+    part gives signed surrogate residuals, independent of the score offset.
+    If the data cannot support a stable step, leave the slot to CMA-ES.
+    """
+    n, d = points.shape
+    if n < d + 2 or not np.isfinite(points).all() or not np.isfinite(scores).all():
+        return None
+    best = np.argmin(scores)
+    center = points[best]
+    try:
+        with np.errstate(over='raise', invalid='raise', divide='raise'):
+            delta = points - center
+            distance = np.sum(delta**2, axis=1)
+            order = np.argsort(distance, kind='mergesort')
+            # The center fixes the constant term. Limit the remaining data
+            # to the number of independent linear and quadratic coefficients.
+            cap = d * (d + 3) // 2
+            idx = order[distance[order] > 0][:cap]
+            if len(idx) < d + 1:
+                return None
+            dx = delta[idx]
+            df = scores[idx] - scores[best]
+            scale = df.max()
+            if scale <= 0:
+                return None
+            centered = dx - dx.mean(axis=0)
+            basis = np.linalg.cholesky(np.matmul(centered.T, centered) / len(dx))
+            z = np.linalg.solve(basis, dx.T).T
+            g, h = _quadratic(z, df / scale)
+            values, vectors = np.linalg.eigh(h)
+            keep = values > max(1e-12, 1e-10 * np.max(np.abs(values)))
+            if not keep.any():
+                return None
+
+            # In the retained subspace, Q(z) = ||r + J z||^2 - ||r||^2.
+            axes = vectors[:, keep].T
+            root = np.sqrt(values[keep] / 2)
+            jac = root[:, None] * axes
+            residual = np.matmul(axes, g) / (2 * root)
+            if not np.isfinite(scores[best] - scale * np.matmul(residual, residual)):
+                return None
+            # Orthogonal rows of J make the damped solve diagonal.
+            weights = np.sum(jac**2, axis=1)
+            step = np.matmul(-jac.T, residual / (weights + 1e-6 * weights.max()))
+            size = np.linalg.norm(step)
+            if not np.isfinite(size) or size < 1e-12:
+                return None
+            step *= min(1.0, np.sqrt(d) / size)
+            result = center + np.matmul(basis, step)
+            if np.isfinite(result).all() and not np.array_equal(result, center):
+                return result
+    except (np.linalg.LinAlgError, FloatingPointError):
+        return None
+    return None
+
+
 class JANUS(object):
-    """Wrap a continuous `CMAEvolutionStrategy` for residual-guided infill.
+    """Suggest candidates for continuous scalar or least-squares objectives.
 
-    Use `ask` and `tell` here for complete populations. Use the strategy
-    directly for termination, logging and results. For nonnegative component
-    losses, pass their square roots as residuals.
+    For scalar objectives, pass `JANUS().inject` to `cma.fmin2` as a callback,
+    or call `janus.inject(es)` after each `es.tell`. The callback uses sorted
+    genotypes and fitness values to interpolate a local quadratic. It proposes
+    at most one point every `interval` generations without evaluating the
+    objective. The history holds at least max(80, 2 * dimension, popsize)
+    observations by default. A new strategy starts a fresh history.
 
+    For least squares, create `search = JANUS(es)` and use `search.ask()`
+    and `search.tell(points, residuals)` for complete populations.
+    Pass signed residuals unchanged, including negative values and zeros.
+    If starting from nonnegative loss components that sum to the objective,
+    their square roots can be used as residuals.
+
+    The following settings for exploration and damping apply to least squares.
     A ridge regression estimates the local Jacobian from the last `window`
     observations (default max(80, 4 * popsize)). Once at least half a window
     and a complete generation are available, refit every `interval` generations.
@@ -112,44 +232,53 @@ class JANUS(object):
     `damping` regularizes both the step and the exploration covariance.
     """
 
-    def __init__(self, es, window=None, interval=4, fraction=0.4, damping=1.0):
-        size = es.popsize
-        if es.opts['integer_variables']:
-            raise ValueError("JANUS requires continuous variables")
-        if size < 2:
-            raise ValueError("JANUS requires a population of at least two")
-        if window is None:
-            window = max(80, 4 * size)
-        if not isinstance(window, int) or window < size:
-            raise ValueError("window must hold at least one population")
+    def __init__(self, es=None, window=None, interval=4, fraction=0.4, damping=1.0):
+        if window is not None and (not isinstance(window, int) or window < 1):
+            raise ValueError("window must be a positive integer")
         if not isinstance(interval, int) or interval < 1:
             raise ValueError("interval must be a positive integer")
         if not 0 <= fraction <= 1:
             raise ValueError("fraction must be between zero and one")
         if not np.isfinite(damping) or damping <= 0:
             raise ValueError("damping must be finite and positive")
+        self._window = window
+        self._fraction = fraction
+        self._interval = interval
+        self._damping = damping
+        self.es = None
+        self._scalar = False
+        self._pending = False
+        if es is not None:
+            self._bind(es, scalar=False)
 
+    def _bind(self, es, scalar):
+        size = es.popsize
+        if es.opts['integer_variables']:
+            raise ValueError("JANUS requires continuous variables")
+        if size < 2:
+            raise ValueError("JANUS requires a population of at least two")
+        window = self._window
+        if scalar:
+            window = max(window or 80, 2 * es.N, size)
+        elif window is None:
+            window = max(80, 4 * size)
+        elif window < size:
+            raise ValueError("window must hold at least one population")
         self.es = es
+        self._scalar = scalar
         self._history = deque(maxlen=window)
         self._start = max(size, (window + 1) // 2)
-        self._interval = interval
-        self._explore = min(int(round(size * fraction)), size - 2)
-        self._damping = damping
-        self._pending = False
+        self._explore = min(int(round(size * self._fraction)), size - 2)
+        self._last_iteration = 0
         self._proposal = self._factor = None
 
-    def _injections(self):
-        es = self.es
+    def _slots(self):
         # Preserve existing injections and leave at least one native draw.
-        slots = es.popsize - len(es.pop_injection_directions) - len(es.pop_injection_solutions) - 1
-        if slots <= 0 or self._factor is None:
-            return []
-        candidates = [] if self._proposal is None else [self._proposal]
-        count = min(slots - len(candidates), self._explore)
-        if count:
-            noise = np.dot(es.opts['randn'](count, es.N), self._factor.T)
-            candidates.extend(es.mean + np.linalg.norm(es._stds_geno) * noise)
+        es = self.es
+        return es.popsize - len(es.pop_injection_directions) - len(es.pop_injection_solutions) - 1
 
+    def _inject(self, candidates):
+        es = self.es
         result = []
         radius = np.sqrt(es.N)
         for x in candidates:
@@ -157,21 +286,49 @@ class JANUS(object):
             norm = es.mahalanobis_norm(dx)
             if np.isfinite(norm):
                 result.append(es.mean + dx * (radius / norm) if norm > radius else x)
-        return result
+        if result:
+            es.inject(result, force=True)
+
+    def inject(self, es):
+        """Process scalar scores once per generation, after tell or as an fmin2 callback."""
+        if self._pending or (self.es is not None and not self._scalar and self._history):
+            raise ValueError("use separate JANUS instances for scalar and residual objectives")
+        if es is not self.es or not self._scalar:
+            self._bind(es, scalar=True)
+        if es.countiter == self._last_iteration:
+            return
+        if len(es.pop_sorted) != len(es.fit.fit):
+            raise ValueError("expected one fitness per sorted genotype")
+        self._last_iteration = es.countiter
+        self._history.extend(zip(np.array(es.pop_sorted, copy=True), es.fit.fit))
+        if len(self._history) < self._start or es.countiter % self._interval or self._slots() <= 0:
+            return
+        points, scores = zip(*self._history)
+        x = _scalar_proposal(np.asarray(points, dtype=float), np.asarray(scores, dtype=float))
+        if x is not None:
+            self._inject([x])
 
     def ask(self):
         """Inject bounded steps in genotype space before asking for one population."""
+        if self.es is None or self._scalar:
+            raise ValueError("use JANUS(es) for the residual interface")
         if self._pending:
             raise RuntimeError("call tell before asking for the next generation")
-        candidates = self._injections()
-        if candidates:
-            self.es.inject(candidates, force=True)
+        es = self.es
+        slots = self._slots()
+        if slots > 0 and self._factor is not None:
+            candidates = [] if self._proposal is None else [self._proposal]
+            count = min(slots - len(candidates), self._explore)
+            if count:
+                noise = np.dot(es.opts['randn'](count, es.N), self._factor.T)
+                candidates.extend(es.mean + np.linalg.norm(es._stds_geno) * noise)
+            self._inject(candidates)
         points = self.es.ask()
         self._pending = True
         return points
 
     def tell(self, points, residuals):
-        """Report points from `ask` and one finite residual vector per point."""
+        """Report signed residuals, preserving their signs for the Jacobian fit."""
         es = self.es
         if not self._pending or len(points) != es.popsize or len(residuals) != es.popsize:
             raise ValueError("ask and tell must cover one complete population")

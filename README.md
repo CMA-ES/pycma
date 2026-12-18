@@ -46,7 +46,11 @@ CMA-ES algorithm that includes the handling of
 
 * [API Documentation](http://cma-es.github.io/apidocs-pycma)
 
-* [Nonlinear least squares with JANUS](cma/janus.py) shows how to use per-observation residuals to guide a subset of the candidates via `CMAEvolutionStrategy.inject`.
+* [JANUS](cma/janus.py) guides candidate selection for continuous objectives.
+  For scalar fitness, pass `callback=JANUS().inject` to `cma.fmin2` or call
+  `janus.inject(es)` after each `es.tell`. For nonlinear least squares,
+  use `JANUS(es)` with signed residual vectors. Both interfaces reuse
+  evaluations from the current search.
 
   <details>
   <summary>Watch CMA-ES and JANUS fit an exponential decay</summary>
