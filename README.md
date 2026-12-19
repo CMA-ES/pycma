@@ -50,6 +50,12 @@ CMA-ES algorithm that includes the handling of
 
 * [FAQs and HowTos (under development)](https://github.com/CMA-ES/pycma/issues?q=is:issue+label:FAQ).
 
+### Interpreting CMA-ES plots
+
+* **Object Variables** plots one line per variable. The panel title identifies the vector. **curr best** is the best candidate in each generation. **mean** is the center of the search distribution. The mean is logged in the optimizer's internal coordinates, which can differ from objective input coordinates when a transformation is active.
+* **Spectrum (roots) of correlation matrix**, when available, shows the square roots of the eigenvalues of the search correlation matrix. Values near one indicate weak correlation between search coordinates. A root near zero indicates a direction with little variation after the coordinates are scaled to unit variance.
+* **Principal Axes Lengths** shows the square roots of the covariance eigenvalues for the default full-covariance sampler. A large ratio of the longest to the shortest axis indicates an elongated search distribution. The global step size `sigma` and each generation's best objective value can increase or decrease as the search adapts.
+
 ## Installation of the [latest release](https://pypi.python.org/pypi/cma)
 
 In a system shell, type
