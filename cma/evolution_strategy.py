@@ -4314,6 +4314,37 @@ class CMAEvolutionStrategy(interfaces.OOOptimizer):
         self._try_update_sm_now()
         return float(self.sm.norm(np.asarray(dx) / self.sigma_vec.scaling) / self.sigma)
 
+    def mahalanobis_cosine(self, dx, dy):
+        """Return the cosine between two genotype displacement vectors.
+
+        The cosine uses the distribution metric of `mahalanobis_norm`,
+        including its coordinate-wise scaling. Both vectors must have
+        length `self.N` and be nonzero.
+
+        >>> import cma
+        >>> es = cma.CMAEvolutionStrategy([0, 0], 1,
+        ...         {'CMA_diagonal': True, 'CMA_stds': [1, 2], 'verbose': -9})
+        >>> round(es.mahalanobis_cosine([1, 0], [1, 2]), 6)
+        0.707107
+        >>> es.mahalanobis_cosine([0, 0], [1, 0])
+        Traceback (most recent call last):
+        ...
+        ValueError: expected two nonzero displacement vectors
+
+        """
+        dx, dy = np.asarray(dx), np.asarray(dy)
+        if dx.shape != (self.N,) or dy.shape != (self.N,):
+            raise ValueError("expected two vectors of length %d" % self.N)
+        self._try_update_sm_now()
+        # The common factor sigma cancels from the cosine.
+        x = self.sm.transform_inverse(dx / self.sigma_vec.scaling)
+        y = self.sm.transform_inverse(dy / self.sigma_vec.scaling)
+        norm_x = np.hypot.reduce(x, initial=0)
+        norm_y = np.hypot.reduce(y, initial=0)
+        if norm_x == 0 or norm_y == 0:
+            raise ValueError("expected two nonzero displacement vectors")
+        return float(np.clip(np.dot(x / norm_x, y / norm_y), -1, 1))
+
     @property
     def isotropic_mean_shift(self):
         """normalized last mean shift, under random selection N(0,I)
