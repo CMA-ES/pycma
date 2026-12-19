@@ -500,29 +500,31 @@ class AugmentedLagrangian(object):
         assert self._initialized.dtype == 'bool'
 
     def set_coefficients(self, F, G):
-        """Estimate the initial Lagrange coefficients from sampled values.
+        """Compute the initial Lagrange coefficients from some f- and g-values.
 
         `F` contains the objective values. Each row of `G` contains
         the constraint values for one sample. For the objective values
-        ``f``, a constraint column ``g``, and search-space dimension ``n``,
-        the coefficient proposals are::
+        ``f`` and a constraint column ``g``, the coefficients are initially
+        set as::
 
             eps = 1e-11 * (iqr(f) + 1)
             lam = iqr(f) / (n * iqr(g) + eps)
             mu = 2 * iqr(f) / (5 * n * (iqr(g) + 1e-6 * iqr(g**2) + eps))
 
-        ``iqr`` is the interquartile range. The ``lam`` formula applies
-        to inequalities.
+        where ``n`` is the search space dimension and ``iqr`` is the
+        interquartile range. The ``lam`` formula applies to inequalities.
 
-        A constraint is eligible for estimation if it is uninitialized
-        or its ``mu`` is zero. Inequalities also require more than 10%
+        This setting is taken out of thin air and not thoroughly tested.
+
+        Coefficients are set if they are uninitialized or when the
+        current ``mu`` is zero. Inequalities also require more than 10%
         positive sample values. An eligible constraint is marked as
         initialized when its positive fraction is strictly between 10%
         and 90%, or the coefficient update count ``self.count`` exceeds
         ``n + 2``.
 
-        Each eligible constraint uses the new ``mu`` proposal. If the
-        proposal is smaller than an existing positive ``mu``, the method
+        Each eligible constraint uses the new ``mu`` proposal. If the above
+        ``mu`` is smaller than an existing positive ``mu``, the method
         scales ``lam`` by the ratio of the proposal to the existing value
         when 40% to 60% of samples are positive. For inequalities, only the
         upper limit of 60% applies. Finally, the method can increase
