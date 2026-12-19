@@ -823,6 +823,19 @@ class DiagonalDecoding(AdaptiveDecoding):
         `weights` may be negative and include the learning rate(s).
 
         Variables listed in `ignore_indices` are not updated.
+
+        Large increasing updates are bounded before exponentiation.
+
+        >>> import warnings
+        >>> import numpy as np
+        >>> from cma.transformations import DiagonalDecoding
+        >>> decoding = DiagonalDecoding(2)
+        >>> with np.errstate(over='raise'), warnings.catch_warnings():
+        ...     warnings.filterwarnings('ignore', message='clipped exponential update')
+        ...     decoding.update([[50., 0.]], [1.], integer_indices=(0,))
+        >>> np.allclose(decoding.scaling, [1250.5, np.exp(-0.5)])
+        True
+
         """
         self._init_(vectors[0])
         self.is_identity = False
@@ -859,67 +872,21 @@ class DiagonalDecoding(AdaptiveDecoding):
         # z2 = 1.96 * np.tanh(np.asarray(vectors) / 1.4)**2  # popsize x dim array
         z2_average = np.dot(weights, z2)  # dim-dimensional vector
         # 1 + w (z2 - 1) ~ exp(w (z2 - 1)) = exp(w z2 - w)
-        # TODO: fixme when np.exp overflows (instead of max_z2 below)
-        facs = np.exp((z2_average - sum(weights)) / 2)
-            # remark that exp(log(2) * x) = 2**x
-            # without log(2) we have that exp(z2 - 1) = z2 iff z2 = 1
-            #     and always exp(z2 - 1) >= z2
-            # with log(2) we also have that exp(z2 - 1) = z2 if z2 = 2
-            #   (and exp(z2 - 1) <= z2 iff z2 in [1, 2]
-            #    and also exp(z2 - 1) = 1/2 if z2 = min z2 = 0)
-
-        # z2=0, w=-1, d=log(2) => exp(d w (0 - 1)) = 2 = 1 + w (0 - 1)
-        # z2=2, w=1, d=log(2) => exp(d w (2 - 1)) = 2 = 1 + w (2 - 1)
-
-        if 1 < 3:  # bound increment to observed value
-            if 1 < 3:
-                idx = facs > 1
-                if any(idx):
-                    # TODO: generally, a percentile instead of the max seems preferable
-                    max_z2 = np.max(np.abs(z2[:,idx] - 1), axis=0) / 2 + 1  # dim-dimensional vector
-                    if 11 < 3 and any(max_z2 < 1):
-                        print()
-                        print(max_z2)
-                        print(z2[:,idx])
-                        print(z2)
-                        print()
-                        1/0
-                    idx2 = facs[idx] > max_z2
-                    if any(idx2):
-                        print_warning("clipped exponential update in indices {0}\n"
-                                    "from {1} to max(|z^2-1| + 1)={2}".format(
-                                        np.where(idx)[0][idx2], facs[idx][idx2], max_z2[idx2]))
-                        facs[idx][idx2] = max_z2[idx2]
-            else:  # previous attempts
-                # because 1 + eta (z^2 - 1) < max(z^2, 1) if eta < 1
-                # we want for exp(eta (z^2 - 1)) ~ 1 + eta (z^2 - 1):
-                #   exp(eta (z^2 - 1)) < z^2  <=>  eta < log z^2 / (z^2 - 1)
-                # where eta := sum w^+, z^2 := sum w^+ zi^2 / eta
-                # remark: for z^2 \to+ 1, eta_max \to- log z^2 / (z^2 - 1) = 1
-
-                idx = weights > 0  # for negative weights w (z^2 - 1) <= w
-                # Remark: z2 - 1 can never be < -1, i.e. eta_max >= log(2) ~ 0.7
-                eta = sum(abs(weights[idx]))
-                z2_pos_average = np.dot(weights[idx], z2[idx]) / eta
-                z2_large_pos = z2_pos_average[z2_pos_average > 1]
-                if np.size(z2_large_pos):
-                    if 1 < 3:
-                        eta_max = max(np.log(z2_large_pos) /  # DONEish: review/approve this
-                                        (z2_large_pos - 1))
-                        if eta > eta_max:
-                            facs **= (eta_max / eta)
-                            _warnings.warn("corrected exponential update by {0} from {1}".format(eta_max/eta, eta))
-                    elif 1 < 3:
-                        raise NotImplementedError("this was never tested")
-                        correction = max(log(z2) / log(facs))
-                        if correction < 1:
-                            facs **= correction  # could rather be applied only on positive update?
-                    else:
-                        # facs = (scaling_tt / scaling_t)**2
-                        # assure facs <= z**2
-                        idx = facs > z2_pos_average
-                        if any(idx):
-                            facs[idx] = z2_pos_average[idx]
+        log_facs = (z2_average - sum(weights)) / 2.0
+        facs = np.empty_like(log_facs)
+        clipped = np.zeros(log_facs.shape, dtype=bool)
+        growing = log_facs > 0
+        if np.any(growing):
+            max_facs = np.max(np.abs(z2[:, growing] - 1), axis=0) / 2.0 + 1
+            exceeds = log_facs[growing] > np.log(max_facs)
+            if np.any(exceeds):
+                clipped[growing] = exceeds
+                print_warning("clipped exponential update in indices {0} "
+                              "from log increments {1} to factors {2}".format(
+                                  np.flatnonzero(clipped), log_facs[clipped],
+                                  max_facs[exceeds]))
+                facs[clipped] = max_facs[exceeds]
+        np.exp(log_facs, out=facs, where=~clipped)
         if ignore_indices is None or len(ignore_indices) == 0:
             self.scaling *= facs
         else:  # do not update all variables
