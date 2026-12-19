@@ -311,6 +311,12 @@ class CMAAdaptSigmaCSA(CMAAdaptSigmaBase):
     subspace dimensionality (a large number of "ineffective dimensions"), say
     Neff < N/2.
 
+    `update2` clips the log step-size change to
+    ``[-max_delta_log_sigma, max_delta_log_sigma]`` before exponentiating.
+    The default ``max_delta_log_sigma = 1`` bounds the CSA multiplier between
+    ``1 / e`` and ``e``. The ``CSA_clip_length_value`` option bounds the norm
+    of the normalized mean shift entering the evolution path.
+
     Details: only method `hsig` is used from the `CMAAdaptSigmaBase` class.
     """
     def __init__(self, **kwargs):
@@ -483,12 +489,15 @@ class CMAAdaptSigmaCSA(CMAAdaptSigmaBase):
 
         From input argument `es`, the attributes ``isotropic_mean_shift,
         opts['CSA_clip_length_value'], countiter, sp.weights.mueff,
-        path_mask`` are used. opts['CSA_clip_length_value'] can be a single
-        value, the upper bound factor, such that::
+        path_mask`` are used. The option takes a single upper-bound factor
+        or a pair of lower and upper factors. Each factor ``v`` gives a norm
+        bound of::
 
-            max_len = sqrt(N) + opts['CSA_clip_length_value'] * N / (N+2)
+            chiN(N) + v * N / (N + 2)
 
-        or a list with a lower and an upper factor.
+        Here ``N`` counts the unmasked coordinates, and ``chiN(N)``
+        approximates the expected norm of an ``N``-dimensional standard
+        normal vector.
         """
         if not self.is_initialized:
             self.initialize(es)
