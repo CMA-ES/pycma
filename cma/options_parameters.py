@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """Parameters and Options for CMA-ES.
 """
+import copy as _copy
 import math
 from math import inf  # used to eval options
 import warnings as _warnings
@@ -389,6 +390,90 @@ class CMAOptions(dict):
         # getting rid of the u of u"name" by str(u"name")
         # return dict(cma_default_options)
 
+    def is_default(self, key):
+        """return `True` if option `key` has its default value.
+
+        `_default_keys` contains the keys that were not passed to
+        `__init__` or were passed with the nonevaluated default value
+        from `cma_default_options` (or `None`). Setting an option to any
+        other value, like ``opts[key] = value``, `set`, `init` or
+        `update` do, removes it from `_default_keys`. Hence an option set
+        to the evaluated default value counts as not default.
+
+        >>> import cma
+        >>> default = cma.CMAOptions()['tolstagnation']  # not evaluated
+        >>> cma.CMAOptions().is_default('tolstagnation')
+        True
+        >>> cma.CMAOptions({'popsize': 7}).is_default('tolstagnation')
+        True
+        >>> cma.CMAOptions({'tolstagnation': default}).is_default('tolstagnation')
+        True
+        >>> cma.CMAOptions({'tolstagnation': None}).is_default('tolstagnation')
+        True
+        >>> cma.CMAOptions({'tolstagnation': 7}).is_default('tolstagnation')
+        False
+        >>> es = cma.CMAEvolutionStrategy(3 * [0], 1, {'verbose': -9})
+        >>> es.opts.is_default('tolstagnation')
+        True
+        >>> value = es.opts['tolstagnation']  # evaluated default
+        >>> es.opts['tolstagnation'] = value
+        >>> es.opts.is_default('tolstagnation')
+        False
+        >>> es = cma.CMAEvolutionStrategy(3 * [0], 1,
+        ...                               {'tolstagnation': value, 'verbose': -9})
+        >>> es.opts.is_default('tolstagnation')
+        False
+        >>> es = cma.CMAEvolutionStrategy(3 * [0], 1,
+        ...                               {'tolstagnation': default, 'verbose': -9})
+        >>> es.opts.is_default('tolstagnation')
+        True
+        >>> es.opts['tolstagnation'] = None
+        >>> es.opts.is_default('tolstagnation')
+        True
+        >>> es.opts.is_default('popsize')
+        True
+
+        """
+        return self.corrected_key(key) in self._default_keys
+
+    @staticmethod
+    def _is_default_value(key, value):
+        """`True` if `value` is `None` or the nonevaluated default of `key`"""
+        return value is None or (
+            utils.is_str(value) and value == CMAOptions.defaults().get(key))
+
+    def __setitem__(self, key, value):
+        """set `key` and remove it from `_default_keys`, unless `value` is
+        `None` or the nonevaluated default value, see `is_default`"""
+        super(CMAOptions, self).__setitem__(key, value)
+        default_keys = getattr(self, '_default_keys', None)  # missing in __init__
+        if default_keys is not None:
+            key = self.corrected_key(key)
+            if key is not None and not self._is_default_value(key, value):
+                default_keys.discard(key)
+
+    def update(self, *args, **kwargs):
+        """like `dict.update`, but calls `__setitem__`"""
+        for key, value in dict(*args, **kwargs).items():
+            self[key] = value
+
+    def __deepcopy__(self, memo):
+        """`deepcopy` would otherwise call `__setitem__` with evaluated
+        values and thereby remove keys from `_default_keys`"""
+        res = type(self).__new__(type(self))
+        memo[id(self)] = res
+        for key, value in self.items():
+            super(CMAOptions, res).__setitem__(
+                key, _copy.deepcopy(value, memo))
+        res.__dict__.update(_copy.deepcopy(self.__dict__, memo))
+        return res
+
+    def copy(self):
+        """return a copy that keeps the `is_default` information"""
+        res = CMAOptions(self)
+        res._lock_setting = self._lock_setting
+        return res
+
     @staticmethod
     def versatile_options():
         """return list of options that can be changed at any time (not
@@ -494,6 +579,7 @@ class CMAOptions(dict):
         not valid as an option setting.
 
         """
+        s_in = s
         # if not CMAOptions.defaults:  # this is different from self.defaults!!!
         #     CMAOptions.defaults = fmin([],[])
         if s is None and not kwargs:
@@ -525,6 +611,11 @@ class CMAOptions(dict):
                     self[correct_key] = self.pop(key)
         # self.evaluated = False  # would become an option entry
         self._lock_setting = False
+        if isinstance(s_in, CMAOptions):  # keep default information
+            self._default_keys = set(s_in._default_keys)
+        else:
+            self._default_keys = set(k for k in CMAOptions.defaults()
+                if k not in self or self._is_default_value(k, self[k]))
         self._attributes = self.__dict__.copy()  # are not valid keys
         self._attributes['_attributes'] = len(self._attributes)
 
@@ -603,7 +694,9 @@ class CMAOptions(dict):
         self.check()
         for key in CMAOptions.defaults():
             if key not in self:
-                self[key] = CMAOptions.defaults()[key]
+                super(CMAOptions, self).__setitem__(
+                    key, CMAOptions.defaults()[key])
+                self._default_keys.add(key)
         return self
 
     @property
@@ -615,8 +708,12 @@ class CMAOptions(dict):
         list might be incomplete.
 
         """
-        return CMAOptions(dict(i for i in list(self.items())
-                                if i[0] in CMAOptions.versatile_options()))
+        res = CMAOptions(dict(i for i in list(self.items())
+                              if i[0] in CMAOptions.versatile_options()))
+        res._default_keys = set(
+            k for k in CMAOptions.defaults()
+            if k not in res or k in self._default_keys)
+        return res
 
     def __call__(self, key, default=None, loc=None):
         """evaluate and return the value of option `key` on the fly, or
@@ -700,7 +797,7 @@ class CMAOptions(dict):
         if correct_key:
             # in_key = key  # for debugging only
             key = self.corrected_key(key)
-        self[key] = self(key, default, loc)
+        super(CMAOptions, self).__setitem__(key, self(key, default, loc))
         return self[key]
 
     def evalall(self, loc=None, defaults=None):

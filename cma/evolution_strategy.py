@@ -3784,8 +3784,14 @@ class CMAEvolutionStrategy(interfaces.OOOptimizer):
             print('incumbent solution: %s ...]' % (str(self.to_phenotype(self.mean, into_bounds=self.boundary_handler.repair)[:8])[:-1]))
             print('std deviations: %s ...]' % (str(self.stds[:8])[:-1]))
 
+    def _set_default_tolstagnation_zero(self):
+        """set option `tolstagnation` to zero, if it has its default value"""
+        if self.opts.is_default('tolstagnation'):
+            self.opts['tolstagnation'] = 0
+
     def _tear_up_constraints_handling(self):
         """assign `augmented_lagrangian` and `best_feasible` attributes"""
+        self._set_default_tolstagnation_zero()
         if self.countiter > 1:
             warnings.warn(
                 "Late initialization of constraints handling at iteration {0}"
