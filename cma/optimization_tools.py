@@ -706,6 +706,14 @@ class BestSolution(object):
     >>> assert np.shares_memory(uncopied.x, population)
     >>> assert np.shares_memory(uncopied.last.x, population)
 
+    NaN initial values do not prevent later finite solutions from being stored:
+
+    >>> for value in (None, np.nan, float('nan'), np.float64('nan')):
+    ...     best = BestSolution([9., 9.], value)
+    ...     assert best.f == math.inf
+    ...     best.update([[1., 2.]], arf=[5.], evals=1)
+    ...     assert best.get() == ([1., 2.], 5., 1)
+
     """
     def __init__(self, x=None, f=math.inf, evals=None, copy=True):
         """initialize the best solution with ``x``, ``f``, and ``evals``.
@@ -717,7 +725,7 @@ class BestSolution(object):
         "  store copies of solutions rather than references"
         self.x = self._stored(x)
         self.x_geno = None
-        self.f = f if f is not None and f is not np.nan else math.inf
+        self.f = f if f is not None and not np.isnan(f) else math.inf
         self.evals = evals
         self.evalsall = evals
         self.compared = 0
