@@ -708,6 +708,7 @@ class BestSolution(object):
 
     NaN initial values do not prevent later finite solutions from being stored:
 
+    >>> import math
     >>> for value in (None, np.nan, float('nan'), np.float64('nan')):
     ...     best = BestSolution([9., 9.], value)
     ...     assert best.f == math.inf
