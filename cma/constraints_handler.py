@@ -550,7 +550,8 @@ class AugmentedLagrangian(object):
             dG = np.asarray([_Mh.iqr(g) for g in G])      # only needed for G[idx], but like
             dG2 = np.asarray([_Mh.iqr(g**2) for g in G])  # this simpler in later indexing
             if np.any(df == 0) or np.any(dG == 0) or np.any(dG2 == 0):
-                _warnings.warn("iqr(f), iqr(G), iqr(G**2)) == %s, %s, %s" % (str(df), str(dG), str(dG2)))
+                _warnings.warn("set_coeffients (update count = %i): iqr(f), iqr(G), iqr(G**2))"
+                               " == %s, %s, %s" % (self.count, str(df), str(dG), str(dG2)))
             assert np.all(df >= 0) and np.all(dG >= 0) and np.all(dG2 >= 0)
             # 1 * dG2 leads to much too small values for Himmelblau
             mu_new = 2. / 5 * df / self.dimension / (dG + 1e-6 * dG2 + 1e-11 * (df + 1))  # TODO: totally out of thin air
@@ -1026,8 +1027,9 @@ class ConstrainedFitnessAL(object):
     """
         # we could compare self.best_feas.count with self.count_call
         # but can't really know whether count_call was done in the last iteration
-        best_saved = getattr(es, 'best', None)
-        if best_saved is not None:  # es.tell must not see aggregated g-values
+        best_saved = None
+        if getattr(es, 'best', None) is not None:
+            best_saved = es.best
             es.best = BestSolution(evals=getattr(es, 'countevals', None))
         try:
             self.finding_feasible = True
@@ -1050,30 +1052,29 @@ class ConstrainedFitnessAL(object):
                         es.tell(X, [self(x) for x in X])
                         i1 = len(self.F)
                         # update calls fun if finding_feasible finished and method is not 'best'
-                        F_G_Fplussumalg = self.update(es)
+                        self.update(es)
                         es.logger.add()  # relies on calling log_in_es during update
                         if self.finding_feasible:
                             # we cannot update best_saved consistently, because we did not evaluate f
                             self._reset_arrays()
-                        elif best_saved is not None and F_G_Fplussumalg is not None:
+                        # self._last_arrays was set in self.update
+                        elif best_saved is not None and self._last_arrays is not None:
                             idx = [i for i in range(i0, i1)
-                                   if np.isfinite(F_G_Fplussumalg[-1][i])]
+                                   if np.isfinite(self._last_arrays[-1][i])]
                             if idx:
                                 best_saved.update(
                                     [X[i - i0] for i in idx],
                                     getattr(es, 'sent_solutions', None),
-                                    [F_G_Fplussumalg[-1][i] - self.foffset for i in idx],
+                                    [self._last_arrays[-1][i] - self.foffset for i in idx],
                                     getattr(es, 'countevals', None))
                 finally:
                     if aggregator:  # reset `find_feasible_aggregator` to original value
                         self.find_feasible_aggregator = aggregator_
-        finally:
+        finally:  # recover es.best from best_saved
             if best_saved is not None:
-                temp_best = es.best
                 es.best = best_saved
                 if hasattr(es, 'countevals'):
                     es.best.evalsall = es.countevals
-                es.best.compared += temp_best.compared
         # warn when no feasible solution was found
         if self.best_feas.x is None or self.finding_feasible:
             _warnings.warn("ConstrainedFitnessAL.find_feasible: "
@@ -1113,18 +1114,21 @@ class ConstrainedFitnessAL(object):
     def update(self, es):
         """update AL coefficients, may be used as callback to `OOOptimizer.optimize`.
 
+        Set ``self._last_arrays = F, G, F_plus_sum_al_G`` to the lists that were
+        reset in this call, or `None` when nothing was reset.
+
+        TODO: do we want to set ``es.best_feasible = self.best_feas``?
+
         TODO: decide what happens when `__call__` was never called:
               ignore (as for now) or update based on xfavorite by calling self(xfavorite),
               assuming that update was called on purpose?
               When method is not best, it should work without even call self(xfavorite).
-
-        Return the tuple ``(F, G, F_plus_sum_al_G)`` of the lists that were
-        reset in this call, or `None` when nothing was reset.
         """
         if not len(self.F) == len(self.G) == len(self.F_plus_sum_al_G):
             _warnings.warn("len(F, G, F_plus_sum_al_G) = ({0}, {1}, {2}) differ."
                            "This is probably a bug!".format(
                            len(self.F), len(self.G), len(self.F_plus_sum_al_G)))
+        self._last_arrays = None
         if len(self.G) == 0:  # TODO: we could first self(es.result.xfavorite) and should be fine
             # Caveat: here we rely on the fact that log_in_es aggregates [np.nan] smoothly
             self.log_in_es(es, np.nan, [np.nan])  # TODO: we could use self.best_feas
@@ -1145,7 +1149,7 @@ class ConstrainedFitnessAL(object):
             if self.al.count_initialized > s:
                 self._set_coefficient_counts += [self.count_updates]
         f, g = self._fg_values(es)
-        F_G_Fplussumalg = self.F, self.G, self.F_plus_sum_al_G
+        self._last_arrays = self.F, self.G, self.F_plus_sum_al_G
         self._reset_arrays()  # arrays are used only in _fg_values
         if np.isfinite(f):
             self.al.update(f, g)
@@ -1172,7 +1176,6 @@ class ConstrainedFitnessAL(object):
             if new_offset != self.foffset:
                 print(self.count_updates, self.foffset)
             self.foffset = new_offset
-        return F_G_Fplussumalg
 
     def log_in_es(self, es, f, g):
         """a hack to have something in the cma-logger divers plot.
