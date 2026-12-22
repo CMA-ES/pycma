@@ -122,8 +122,10 @@ Switch to the candidate environment and record the comparison run.
 python /path/to/pycma/tools/coco_experiment.py --output-dir candidate --algorithm candidate
 ```
 
-The runner prints which `cma` installation it imports. It runs `bbob` and
-`bbob-biobj` by default. Repeat `--suite` to choose other COCO suites.
+The runner prints which `cma` installation it imports, then one line per suite
+with the problem count, actual objective evaluations and data directory.
+Use `-v` or `--verbose` to also print each problem ID and its evaluation count.
+The default suites are `bbob` and `bbob-biobj`. Repeat `--suite` to choose other COCO suites.
 `--budget` sets the maximum number of objective evaluations per dimension
 (default 1000). A small smoke test can add
 `--budget 30 --suite-options "dimensions: 2 function_indices: 1 instance_indices: 1-2"`.

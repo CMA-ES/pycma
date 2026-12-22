@@ -62,7 +62,8 @@ def run_suite(suite_name, args):
 
     suite = cocoex.Suite(suite_name, "", args.suite_options)
     try:
-        if len(suite) == 0:
+        count = len(suite)
+        if count == 0:
             raise ValueError("no matching problems in {}".format(suite_name))
         observer = cocoex.Observer(
             suite_name,
@@ -75,16 +76,26 @@ def run_suite(suite_name, args):
                 ),
             },
         )
-        for index in range(len(suite)):
+        evaluations = 0
+        for index in range(count):
             problem = suite.get_problem(index, observer)
             try:
                 run_problem(
                     problem, suite_name, args.budget * problem.dimension, args.seed, args.kernels
                 )
-                print("{}: {} evaluations".format(problem.id, problem.evaluations))
+                evaluations += problem.evaluations
+                if args.verbose:
+                    print("{}: {} evaluations".format(problem.id, problem.evaluations))
             finally:
                 problem.free()
-        print("COCO data: {}".format(Path(observer.result_folder).resolve()))
+        label = "problem" if count == 1 else "problems"
+        folder = Path(observer.result_folder).resolve()
+        print(
+            "{}: {} {}, {} evaluations. COCO data: {}".format(
+                suite_name, count, label, evaluations, folder
+            ),
+            flush=True,
+        )
     finally:
         suite.free()
 
@@ -98,6 +109,12 @@ def main(argv=None):
     parser.add_argument("--budget", type=positive_int, default=1000, help="evaluations per dimension")
     parser.add_argument("--seed", type=positive_int, default=42)
     parser.add_argument("--kernels", type=positive_int, default=5, help="biobjective CMA kernels")
+    parser.add_argument(
+        "-v",
+        "--verbose",
+        action="store_true",
+        help="also print each problem ID and its evaluation count",
+    )
     args = parser.parse_args(argv)
 
     import cma
@@ -112,16 +129,21 @@ def main(argv=None):
         if (args.output_dir / suite_name).exists():
             parser.error("output already exists: {}".format(args.output_dir / suite_name))
 
-    print("CMA {} from {}".format(cma.__version__, cma.__file__))
+    print("CMA {} from {}".format(cma.__version__, cma.__file__), flush=True)
     # COCO's native logger expects paths relative to the working directory.
     start_dir = Path.cwd()
     args.output_dir.mkdir(parents=True, exist_ok=True)
+    log_level = cocoex.log_level()
     os.chdir(args.output_dir)
     try:
+        # The observer also announces the result directory at the info level.
+        if not args.verbose and log_level in ("info", "debug"):
+            cocoex.log_level("warning")
         for suite_name in suites:
             run_suite(suite_name, args)
     finally:
         os.chdir(start_dir)
+        cocoex.log_level(log_level)
 
 
 if __name__ == "__main__":
