@@ -199,7 +199,11 @@ class IntegerCentering(object):
         """return in place modified `bounds`"""
         assert which in ('lower', 'upper'), which
         if self.has_bounds():
-            bounds[:] = self.params['es'].boundary_handler.get_bounds(which, len(bounds))
+            es = self.params['es']
+            fixed = es.opts['fixed_variables'] or ()
+            # the boundary handler has phenotype indices which include fixed variables
+            pheno_bounds = es.boundary_handler.get_bounds(which, len(bounds) + len(fixed))
+            bounds[:] = [b for i, b in enumerate(pheno_bounds) if i not in fixed]
             if self.params['bounds_offset']:
                 # mitigate corner cases such as ``np.round([.5, 1.5]) == [0, 2]``
                 # pick variables with value at ..., -0.5, 0.5, 1.5, ...
