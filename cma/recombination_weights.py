@@ -159,6 +159,14 @@ class RecombinationWeights(list):
             attribute `lambda_` which is an alias for ``len(self)``.
             Alternatively, a list of "raw" weights can be provided.
 
+        Raw weights can also be given as an iterator without `len`:
+
+        >>> from cma.recombination_weights import RecombinationWeights
+        >>> raw_weights = [3, 2, 1, 0, -1, -2]
+        >>> weights = RecombinationWeights(w for w in raw_weights)
+        >>> assert weights == RecombinationWeights(raw_weights)
+        >>> assert weights.lambda_ == 6 and weights.mu == 3
+
         """
         weights = len_
         self.exponent = exponent  # for the record
@@ -168,7 +176,8 @@ class RecombinationWeights(list):
             len_ = len(weights)
         except TypeError:
             try:  # iterator without len
-                len_ = len(list(weights))
+                weights = list(weights)  # keep the values, the iterator is exhausted now
+                len_ = len(weights)
             except TypeError:  # create from scratch
                 def signed_power(x, expo):
                     if expo == 1: return x
