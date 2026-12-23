@@ -17,6 +17,30 @@ def normalize_bounds(bounds, copy=True):
     `copy` only makes a shallow copy.
 
     On input, `bounds` must be a `list` of length 2.
+
+    >>> import numpy as np
+    >>> from cma.boundary_handler import normalize_bounds, BoundTransform, BoundPenalty
+    >>> normalize_bounds([-np.inf, np.inf])
+    [None, None]
+    >>> normalize_bounds([[None, -np.inf], [None, np.inf]])
+    [None, None]
+    >>> normalize_bounds([np.inf, None])
+    Traceback (most recent call last):
+    ...
+    ValueError: lower/upper is +inf/-inf and therefore no finite feasible solution is available
+    >>> normalize_bounds([None, -np.inf])
+    Traceback (most recent call last):
+    ...
+    ValueError: lower/upper is +inf/-inf and therefore no finite feasible solution is available
+    >>> BoundTransform([[None, np.inf], None])
+    Traceback (most recent call last):
+    ...
+    ValueError: lower/upper is +inf/-inf and therefore no finite feasible solution is available
+    >>> BoundPenalty([None, [np.inf, -np.inf]])
+    Traceback (most recent call last):
+    ...
+    ValueError: lower/upper is +inf/-inf and therefore no finite feasible solution is available
+
     """
     for i in [0, 1]:
         try:
@@ -30,6 +54,10 @@ def normalize_bounds(bounds, copy=True):
                 bounds = list(bounds)
                 copy = False
             bounds[i] = [bounds[i]]
+        if bounds[i] is not None and any(bounds[i][j] == (-1)**i * np.inf
+                                            for j in rglen(bounds[i])):
+            raise ValueError('lower/upper is +inf/-inf and ' +
+                                'therefore no finite feasible solution is available')
         if not _utils.is_(bounds[i]) or all(
                 bounds[i][j] is None or not np.isfinite(bounds[i][j])
                     for j in rglen(bounds[i])):
@@ -37,10 +65,6 @@ def normalize_bounds(bounds, copy=True):
                 bounds = list(bounds)
                 copy = False
             bounds[i] = None
-        if bounds[i] is not None and any(bounds[i][j] == (-1)**i * np.inf
-                                            for j in rglen(bounds[i])):
-            raise ValueError('lower/upper is +inf/-inf and ' +
-                                'therefore no finite feasible solution is available')
     return bounds
 
 def none_to_inf(bounds, copy=True):
