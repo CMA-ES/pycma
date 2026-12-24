@@ -49,8 +49,10 @@ CMA-ES algorithm that includes the handling of
 * [JANUS](cma/janus.py) guides candidate selection for continuous objectives.
   For scalar fitness, pass `callback=JANUS().inject` to `cma.fmin2` or call
   `janus.inject(es)` after each `es.tell`. For nonlinear least squares,
-  use `JANUS(es)` with signed residual vectors. Both interfaces reuse
-  evaluations from the current search.
+  use `search = JANUS(es)` with signed residual vectors. To evaluate a population
+  in one call, pass a matrix to `search.tell(X, residuals)` with one row
+  per point in `X`. The [curve-fitting example](cma/janus.py) uses
+  `es.stop()` and `es.countevals` to respect a target and an evaluation budget.
 
   <details>
   <summary>Watch CMA-ES and JANUS fit an exponential decay</summary>

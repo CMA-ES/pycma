@@ -2,20 +2,26 @@
 
 Fitting an exponential decay illustrates the interface. Each model evaluation
 returns a vector of signed errors in the same order as the observations.
-The strategy receives the sum of their squares.
+The strategy receives the sum of their squares. Evaluate a population
+at a time, with one row per candidate and one column per observation.
+Check the remaining budget before asking for a complete population.
 
 >>> import cma, numpy as np
 >>> from cma.janus import JANUS, _fit
 >>> t = np.linspace(0., 2., 9)
 >>> observations = 2.0 * np.exp(-0.8 * t)
+>>> budget, target = 300, 1e-6
 >>> es = cma.CMAEvolutionStrategy([1., 1.5], 0.4,
-...         dict(bounds=[0, 4], verbose=-9, seed=42, popsize=6))
+...         dict(bounds=[0, 4], verbose=-9, seed=42, popsize=6, ftarget=target))
 >>> search = JANUS(es)
->>> for _ in range(40):
+>>> while not es.stop() and es.countevals + es.popsize <= budget:
 ...     X = search.ask()
 ...     assert len(X) == es.popsize and np.all((np.array(X) >= 0) & (np.array(X) <= 4))
-...     search.tell(X, [a * np.exp(-b * t) - observations for a, b in X])
->>> assert es.countevals == 40 * es.popsize
+...     amplitude, rate = np.asarray(X).T
+...     predictions = amplitude[:, None] * np.exp(-rate[:, None] * t)
+...     search.tell(X, predictions - observations)
+>>> assert es.countevals == es.countiter * es.popsize <= budget
+>>> assert es.result.fbest <= target and 'ftarget' in es.stop()
 >>> assert np.allclose(es.result.xbest, [2., 0.8], atol=0.02)
 
 The fit favors exploration along the less sensitive coordinate. Constant
