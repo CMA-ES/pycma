@@ -457,6 +457,12 @@ class CMAOptions(dict):
         for key, value in dict(*args, **kwargs).items():
             self[key] = value
 
+    def setdefault(self, key, default=None):
+        """like `dict.setdefault`, but calls `__setitem__`"""
+        if key not in self:
+            self[key] = default
+        return self[key]
+
     def __deepcopy__(self, memo):
         """`deepcopy` would otherwise call `__setitem__` with evaluated
         values and thereby remove keys from `_default_keys`"""
