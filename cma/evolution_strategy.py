@@ -3786,6 +3786,8 @@ class CMAEvolutionStrategy(interfaces.OOOptimizer):
 
     def _tear_up_constraints_handling(self):
         """assign `augmented_lagrangian` and `best_feasible` attributes"""
+        if self.opts.is_default('tolstagnation'):  # f-values are nonstationary
+            self.opts['tolstagnation'] = 0
         if self.countiter > 1:
             warnings.warn(
                 "Late initialization of constraints handling at iteration {0}"
