@@ -58,8 +58,9 @@ CMA-ES algorithm that includes the handling of
   ![CMA-ES and JANUS samples converge on the true amplitude and decay rate alongside a plot of median best loss.](notebooks/pics/janus.gif)
 
   Both panels follow seed 1 at the same zoom. The curves show the median
-  best loss over 20 seeds. The shaded region marks the first 40 evaluations,
-  before JANUS starts injecting candidates.
+  best loss over 20 seeds. The shaded region marks the first 10 evaluations,
+  before JANUS starts injecting candidates. The residual fit can propose
+  a step in the sampled directions even with fewer observations than parameters.
   Run `python -m tools.janus_visualizer` from the checkout with Matplotlib
   and Pillow installed to [reproduce the animation](tools/janus_visualizer.py).
 

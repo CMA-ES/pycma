@@ -24,9 +24,17 @@ residuals give no information, leaving all slots to the strategy.
 >>> X = np.array([[1., 0], [-1., 0], [0, 1.], [0, -1.]])
 >>> step, factor = _fit(X, X * [4, 1] - [3, 0], 1.)
 >>> covariance = np.dot(factor, factor.T)
->>> assert np.allclose(step, [1 - 3.2 / (3.2**2 + 1), 0])
+>>> assert np.allclose(step, [0.75, 0])
 >>> assert covariance[0, 0] < covariance[1, 1] and np.isclose(np.trace(covariance), 1)
 >>> assert _fit(X, np.ones_like(X), 1.) == (None, None)
+
+Before the points span the parameter space, refine only in sampled
+directions. Keep all remaining population slots for native sampling.
+
+>>> sites = np.array([[0., 0, 2], [1., 0, 2], [0, 1., 2], [0, 1., 2]])
+>>> step, factor = _fit(sites, sites[:, :2] - [0.25, 0.5], 1.)
+>>> assert np.allclose(step, [0.25, 0.5, 2.]) and factor is None
+>>> assert _fit(sites, sites - sites[0], 1.) == (None, None)
 
 For a scalar objective, use a single callback across generations. The
 objective can be negative and need not expose any residuals.
@@ -105,26 +113,44 @@ import numpy as np
 
 
 def _fit(points, residuals, damping):
-    """Return a Gauss-Newton proposal and a unit-trace exploration factor."""
-    if np.all(residuals == residuals[0]):
+    """Fit a projected step and, with full coverage, an exploration factor."""
+    # Center on an inverse-error-weighted average so that each observation
+    # contributes equally in norm, without discarding residual signs.
+    magnitude = np.max(np.abs(residuals))
+    if magnitude == 0 or np.all(residuals == residuals[0]):
         return None, None
-    # Standardize the ridge regression, then undo the scaling for the step.
-    scale = points.std(axis=0) + 1e-9
-    z = (points - points.mean(axis=0)) / scale
-    lhs = np.dot(z.T, z) + np.eye(z.shape[1])
-    rhs = np.dot(z.T, residuals - residuals.mean(axis=0))
-    jac = np.linalg.solve(lhs, rhs).T / scale
-    if not np.any(jac):
+    errors = residuals / magnitude
+    norms = np.linalg.norm(errors, axis=1)
+    if norms.min() == 0:
         return None, None
+    weights = norms.min() / norms
+    weights /= weights.sum()
+    dx = points - points[0]
+    dr = errors - errors[0]
+    dx -= np.dot(weights, dx)
+    dr -= np.dot(weights, dr)
 
-    # Reuse the eigensystem for both proposals, without forming an inverse.
+    # Restrict the inverse to parameter directions the samples identify.
+    u, s, vt = np.linalg.svd(dx, full_matrices=False)
+    rank = np.count_nonzero(s > max(dx.shape) * np.finfo(float).eps * s[0])
+    if not rank:
+        return None, None
+    response = np.dot(u[:, :rank].T, dr)
+    # Ignore roundoff when the observed change is orthogonal to the fit.
+    cutoff = max(dr.shape) * np.finfo(float).eps * np.linalg.norm(dr)
+    left, gain, right = np.linalg.svd(response, full_matrices=False)
+    keep = gain > cutoff
+    if not np.any(keep):
+        return None, None
+    rhs = np.dot(right[keep], np.dot(weights, errors))
+    coeff = np.dot(left[:, keep], rhs / gain[keep])
+    proposal = np.dot(weights, points) - np.dot(coeff * s[:rank], vt[:rank])
+    if rank < points.shape[1]:
+        return proposal, None
+    jac = np.dot(response.T / s, vt) * magnitude
     values, axes = np.linalg.eigh(np.dot(jac.T, jac))
     weights = 1.0 / (np.maximum(values, 0.0) + damping)
-    best = np.argmin(np.sum(residuals**2, axis=1))
-    gradient = np.dot(jac.T, residuals[best])
-    step = np.dot(axes, weights * np.dot(axes.T, gradient))
-    factor = axes * np.sqrt(weights / weights.sum())
-    return points[best] - step, factor
+    return proposal, axes * np.sqrt(weights / weights.sum())
 
 
 def _quadratic(z, y):
@@ -222,20 +248,19 @@ class JANUS(object):
     If starting from nonnegative loss components that sum to the objective,
     their square roots can be used as residuals.
 
-    The following settings for exploration and damping apply to least squares.
-    A ridge regression estimates the local Jacobian from the last `window`
-    observations (default max(80, 4 * popsize)). Once at least half a window
-    and a complete generation are available, refit every `interval` generations.
-    One injection after a fit refines the best point in the window. Up to a
-    `fraction` of the population explores using the same inverse curvature
-    until the next fit. Set `fraction` to zero for refinement alone. Positive
-    `damping` regularizes both the step and the exploration covariance.
+    A residual fit uses the last `window` observations (default max(80,
+    4 * popsize)) to propose a least-squares step on the affine hull of the
+    samples. Once the samples span the parameter space, up to a `fraction`
+    of the population explores using the fitted inverse curvature. Positive
+    `damping` regularizes this covariance. Set `fraction` to zero to turn
+    off guided exploration. By default, refit every generation for residuals
+    and every fourth generation for scalar values. Set `interval` to override.
     """
 
-    def __init__(self, es=None, window=None, interval=4, fraction=0.4, damping=1.0):
+    def __init__(self, es=None, window=None, interval=None, fraction=0.4, damping=1.0):
         if window is not None and (not isinstance(window, int) or window < 1):
             raise ValueError("window must be a positive integer")
-        if not isinstance(interval, int) or interval < 1:
+        if interval is not None and (not isinstance(interval, int) or interval < 1):
             raise ValueError("interval must be a positive integer")
         if not 0 <= fraction <= 1:
             raise ValueError("fraction must be between zero and one")
@@ -243,7 +268,7 @@ class JANUS(object):
             raise ValueError("damping must be finite and positive")
         self._window = window
         self._fraction = fraction
-        self._interval = interval
+        self._requested_interval = interval
         self._damping = damping
         self.es = None
         self._scalar = False
@@ -267,7 +292,8 @@ class JANUS(object):
         self.es = es
         self._scalar = scalar
         self._history = deque(maxlen=window)
-        self._start = max(size, (window + 1) // 2)
+        self._interval = self._requested_interval or (4 if scalar else 1)
+        self._start = max(size, (window + 1) // 2) if scalar else size
         self._explore = min(int(round(size * self._fraction)), size - 2)
         self._last_iteration = 0
         self._proposal = self._factor = None
@@ -316,10 +342,10 @@ class JANUS(object):
             raise RuntimeError("call tell before asking for the next generation")
         es = self.es
         slots = self._slots()
-        if slots > 0 and self._factor is not None:
+        if slots > 0 and (self._proposal is not None or self._factor is not None):
             candidates = [] if self._proposal is None else [self._proposal]
             count = min(slots - len(candidates), self._explore)
-            if count:
+            if count and self._factor is not None:
                 noise = np.dot(es.opts['randn'](count, es.N), self._factor.T)
                 candidates.extend(es.mean + np.linalg.norm(es._stds_geno) * noise)
             self._inject(candidates)

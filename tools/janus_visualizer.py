@@ -53,10 +53,10 @@ def render(clouds, medians):
     panels[0].set_ylabel("Decay rate  $b$", color=INK, fontsize=11)
     curve.set_title("Median best loss", color=INK, fontsize=14, weight="bold", pad=10)
     curve.set_xlabel("Evaluations", color=INK, fontsize=11)
-    curve.set(xlim=(0, 305), ylim=(1e-10, 1e2), yscale="log")
-    curve.set_yticks(10.0 ** np.arange(-10, 3, 2))
+    curve.set(xlim=(0, 305), ylim=(1e-34, 1e2), yscale="log")
+    curve.set_yticks(10.0 ** np.arange(-30, 1, 6))
     curve.set_xticks([0, 100, 200, 300])
-    curve.axvspan(0, 40, color="#f1f5fa")
+    curve.axvspan(0, 10, color="#f1f5fa")
     curve.grid(color="#e0e8f1", lw=0.8)
     curve.set_axisbelow(True)
     for ax in panels + [curve]:
@@ -79,14 +79,14 @@ def render(clouds, medians):
         )
         readouts.append(
             curve.text(
-                0.96,
-                0.88 - 0.095 * j,
+                0.045,
+                0.165 - 0.095 * j,
                 "",
                 transform=curve.transAxes,
                 family="monospace",
                 color=color,
                 weight="bold",
-                ha="right",
+                ha="left",
                 fontsize=10.5,
             )
         )
