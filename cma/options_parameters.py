@@ -362,6 +362,19 @@ class CMAOptions(dict):
         opts.set('tolfun', 1e-12)
         opts['tolx'] = 1e-11
 
+    To preset a different default value in the current Python process,
+    change the entry in ``cma.options_parameters.cma_default_options``.
+    Options and optimizers that are created afterwards use this value unless
+    the option is passed explicitly. Existing instances keep their values:
+
+    >>> import cma
+    >>> defaults = cma.options_parameters.cma_default_options
+    >>> original = defaults['verb_disp_overwrite']
+    >>> defaults['verb_disp_overwrite'] = 123
+    >>> cma.CMAOptions()('verb_disp_overwrite')
+    123
+    >>> defaults['verb_disp_overwrite'] = original  # restore the default
+
     todo: this class is overly complex and should be re-written, possibly
     with reduced functionality.
 
