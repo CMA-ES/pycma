@@ -7,6 +7,7 @@ All classes are supposed to follow the base class
 `interfaces`.
 """
 from __future__ import absolute_import, division, print_function
+import operator
 import warnings  #, unicode_literals
 from .utilities.python3for2 import range
 import numpy as np
@@ -562,6 +563,48 @@ class GaussFullSampler(GaussSampler):
     @property
     def covariance_matrix(self):
         return self.C
+
+    def get_most_critical_direction(self, number_of_coordinates=None,
+                                    direction=0):
+        """Return a unit eigenvector of the current covariance matrix.
+
+        ``direction`` indexes the eigenvalues in ascending order. Use 0
+        for the smallest variance, 1 for the next smallest, or -1 for
+        the largest. The vector can have either sign. Tied eigenvalues
+        can have more than one valid direction.
+
+        With ``number_of_coordinates=None``, return the full vector.
+        With a nonnegative integer, return a dictionary of that many
+        coordinate indices and signed components, starting with the
+        largest absolute component. Counts above the dimension return
+        all coordinates.
+
+        This calculation takes O(dimension**3) time and leaves the
+        sampler state unchanged, including its cached sampling axes.
+
+        >>> import cma, numpy as np
+        >>> sm = cma.sampler.GaussFullSampler(2)
+        >>> sm.C[:] = [[2., -1.], [-1., 2.]]
+        >>> x = sm.get_most_critical_direction()
+        >>> assert np.allclose(np.dot(sm.C, x), x)
+        >>> assert np.isclose(np.linalg.norm(x), 1)
+        >>> y = sm.get_most_critical_direction(direction=-1)
+        >>> assert np.allclose(np.dot(sm.C, y), 3 * y)
+        >>> assert len(sm.get_most_critical_direction(1)) == 1
+
+        """
+        direction = operator.index(direction)
+        if number_of_coordinates is not None:
+            number_of_coordinates = operator.index(number_of_coordinates)
+            if number_of_coordinates < 0:
+                raise ValueError("number_of_coordinates must be nonnegative")
+        # Match the symmetrization used for sampling without updating C.
+        _, axes = np.linalg.eigh((self.C + self.C.T) / 2)
+        axis = axes[:, direction]
+        if number_of_coordinates is None:
+            return axis.copy()
+        indices = np.argsort(-np.abs(axis), kind='mergesort')[:number_of_coordinates]
+        return {int(i): axis[i] for i in indices}
 
     @property
     def correlation_matrix(self):

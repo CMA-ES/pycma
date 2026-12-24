@@ -10,7 +10,7 @@ from numpy import logical_and as _and, logical_or as _or, logical_not as _not
 from .utilities import utils
 from .utilities.math import Mh as _Mh, moving_average
 from .logger import Logger as _Logger  # we can assign _Logger = cma.logger.LoggerDummy to turn off logging
-from .optimization_tools import BestSolution2, BestFeasibleSolution
+from .optimization_tools import BestSolution, BestSolution2, BestFeasibleSolution
 del absolute_import, division, print_function  #, unicode_literals
 
 _warnings.filterwarnings('once', message="``import moarchiving`` failed.*")
@@ -500,20 +500,36 @@ class AugmentedLagrangian(object):
         assert self._initialized.dtype == 'bool'
 
     def set_coefficients(self, F, G):
-        """compute initial coefficients based on some f- and g-values.
+        """Compute the initial Lagrange coefficients from some f- and g-values.
 
-        The formulas to set the coefficients::
+        `F` contains the objective values. Each row of `G` contains
+        the constraint values for one sample. For the objective values
+        ``f`` and a constraint column ``g``, the coefficients are initially
+        set as::
 
-            lam = iqr(f) / (n * iqr(g))
-            mu = 2 * iqr(f) / (5 * n * (iqr(g) + iqr(g**2)))
+            eps = 1e-11 * (iqr(f) + 1)
+            lam = iqr(f) / (n * iqr(g) + eps)
+            mu = 2 * iqr(f) / (5 * n * (iqr(g) + 1e-6 * iqr(g**2) + eps))
 
-        are taken out of thin air and not thoroughly tested. They are
-        additionally protected against division by zero.
+        where ``n`` is the search space dimension and ``iqr`` is the
+        interquartile range. The ``lam`` formula applies to inequalities.
 
-        Each row of `G` represents the constraints of one sample measure.
+        This setting is taken out of thin air and not thoroughly tested.
 
-        Set lam and mu until a population contains more than 10% infeasible
-        and more than 10% feasible at the same time. Afterwards, this at least...?...
+        Coefficients are set if they are uninitialized or when the
+        current ``mu`` is zero. Inequalities also require more than 10%
+        positive sample values. An eligible constraint is marked as
+        initialized when its positive fraction is strictly between 10%
+        and 90%, or the coefficient update count ``self.count`` exceeds
+        ``n + 2``.
+
+        Each eligible constraint uses the new ``mu`` proposal. If the above
+        ``mu`` is smaller than an existing positive ``mu``, the method
+        scales ``lam`` by the ratio of the proposal to the existing value
+        when 40% to 60% of samples are positive. For inequalities, only the
+        upper limit of 60% applies. Finally, the method can increase
+        ``mu`` toward ``lam / (1e-22 + max(abs(g)))``, with a cap of 20
+        times the proposal.
         """
         self.F, self.G = F, G  # versatile storage
         if self.mu is not None and all(self._initialized * (self.mu > 0)):
@@ -534,7 +550,8 @@ class AugmentedLagrangian(object):
             dG = np.asarray([_Mh.iqr(g) for g in G])      # only needed for G[idx], but like
             dG2 = np.asarray([_Mh.iqr(g**2) for g in G])  # this simpler in later indexing
             if np.any(df == 0) or np.any(dG == 0) or np.any(dG2 == 0):
-                _warnings.warn("iqr(f), iqr(G), iqr(G**2)) == %s, %s, %s" % (str(df), str(dG), str(dG2)))
+                _warnings.warn("set_coeffients (update count = %i): iqr(f), iqr(G), iqr(G**2))"
+                               " == %s, %s, %s" % (self.count, str(df), str(dG), str(dG2)))
             assert np.all(df >= 0) and np.all(dG >= 0) and np.all(dG2 >= 0)
             # 1 * dG2 leads to much too small values for Himmelblau
             mu_new = 2. / 5 * df / self.dimension / (dG + 1e-6 * dG2 + 1e-11 * (df + 1))  # TODO: totally out of thin air
@@ -1010,27 +1027,62 @@ class ConstrainedFitnessAL(object):
     """
         # we could compare self.best_feas.count with self.count_call
         # but can't really know whether count_call was done in the last iteration
-        self.finding_feasible = True
-        self(es.result.xfavorite)  # register solution, check feasibility and update best
-        if self.finding_feasible:  # was set back to False when xfavorite was feasible
-            if aggregator:  # set objective
-                self.find_feasible_aggregator, aggregator_ = aggregator, self.find_feasible_aggregator
-            while self.finding_feasible and not any(any(d == m for m in termination)
-                                                    for d in es.stop()):
-                X = es.ask()
-                es.tell(X, [self(x) for x in X])
-                self.update(es)  # calls fun if finding_feasible finished and method is not 'best'
-                es.logger.add()  # relies on calling log_in_es during update
-                if self.finding_feasible:
-                    self._reset_arrays()
-            if aggregator:  # reset `find_feasible_aggregator` to original value
-                self.find_feasible_aggregator = aggregator_
+        best_saved = None
+        if getattr(es, 'best', None) is not None:
+            best_saved = es.best
+            es.best = BestSolution(evals=getattr(es, 'countevals', None))
+        try:
+            self.finding_feasible = True
+            self(es.result.xfavorite)  # register solution, check feasibility and update best
+            if not self.finding_feasible and best_saved is not None:
+                evals = getattr(es, 'countevals', None)  # xfavorite was feasible
+                best_saved.update(
+                    [es.result.xfavorite],
+                    getattr(es, 'sent_solutions', None),
+                    [self.F_plus_sum_al_G[-1] - self.foffset],
+                    1 if evals == 0 else evals)
+            if self.finding_feasible:  # was set back to False when xfavorite was feasible
+                if aggregator:  # set objective
+                    self.find_feasible_aggregator, aggregator_ = aggregator, self.find_feasible_aggregator
+                try:
+                    while self.finding_feasible and not any(any(d == m for m in termination)
+                                                            for d in es.stop()):
+                        X = es.ask()
+                        i0 = len(self.F)
+                        es.tell(X, [self(x) for x in X])
+                        i1 = len(self.F)
+                        # update calls fun if finding_feasible finished and method is not 'best'
+                        self.update(es)
+                        es.logger.add()  # relies on calling log_in_es during update
+                        if self.finding_feasible:
+                            # we cannot update best_saved consistently, because we did not evaluate f
+                            self._reset_arrays()
+                        # self._last_arrays was set in self.update
+                        elif best_saved is not None and self._last_arrays is not None:
+                            idx = [i for i in range(i0, i1)
+                                   if np.isfinite(self._last_arrays[-1][i])]
+                            if idx:
+                                best_saved.update(
+                                    [X[i - i0] for i in idx],
+                                    getattr(es, 'sent_solutions', None),
+                                    [self._last_arrays[-1][i] - self.foffset for i in idx],
+                                    getattr(es, 'countevals', None))
+                finally:
+                    if aggregator:  # reset `find_feasible_aggregator` to original value
+                        self.find_feasible_aggregator = aggregator_
+        finally:  # recover es.best from best_saved
+            if best_saved is not None:
+                es.best = best_saved
+                if hasattr(es, 'countevals'):
+                    es.best.evalsall = es.countevals
         # warn when no feasible solution was found
         if self.best_feas.x is None or self.finding_feasible:
             _warnings.warn("ConstrainedFitnessAL.find_feasible: "
                            " No {0}feasible solution found, stop() == {1}".format(
                                "new " if self.best_feas.x is not None else "", es.stop()))
         assert self.best_feas.x is not None or self.finding_feasible, (self.best_feas, self.finding_feasible)
+        es.best_feasible = self.best_feas  # as in fmin_con2
+        es.con_archives = self.archives
         return self.best_feas.x
 
     @property
@@ -1062,6 +1114,11 @@ class ConstrainedFitnessAL(object):
     def update(self, es):
         """update AL coefficients, may be used as callback to `OOOptimizer.optimize`.
 
+        Set ``self._last_arrays = F, G, F_plus_sum_al_G`` to the lists that were
+        reset in this call, or `None` when nothing was reset.
+
+        TODO: do we want to set ``es.best_feasible = self.best_feas``?
+
         TODO: decide what happens when `__call__` was never called:
               ignore (as for now) or update based on xfavorite by calling self(xfavorite),
               assuming that update was called on purpose?
@@ -1071,6 +1128,7 @@ class ConstrainedFitnessAL(object):
             _warnings.warn("len(F, G, F_plus_sum_al_G) = ({0}, {1}, {2}) differ."
                            "This is probably a bug!".format(
                            len(self.F), len(self.G), len(self.F_plus_sum_al_G)))
+        self._last_arrays = None
         if len(self.G) == 0:  # TODO: we could first self(es.result.xfavorite) and should be fine
             # Caveat: here we rely on the fact that log_in_es aggregates [np.nan] smoothly
             self.log_in_es(es, np.nan, [np.nan])  # TODO: we could use self.best_feas
@@ -1091,6 +1149,7 @@ class ConstrainedFitnessAL(object):
             if self.al.count_initialized > s:
                 self._set_coefficient_counts += [self.count_updates]
         f, g = self._fg_values(es)
+        self._last_arrays = self.F, self.G, self.F_plus_sum_al_G
         self._reset_arrays()  # arrays are used only in _fg_values
         if np.isfinite(f):
             self.al.update(f, g)

@@ -124,6 +124,7 @@ class OOOptimizer(object):
                  verb_disp=None,
                  callback=None,
                  n_jobs=0,
+                 constraints=None,
                  **kwargs):
         """find minimizer of ``objective_fct``.
 
@@ -163,6 +164,10 @@ class OOOptimizer(object):
             Must be >1 to expect any speed-up or `None` or `-1`, which
             both default to the number of available CPUs. The default
             ``n_jobs=0`` avoids the use of multiprocessing altogether.
+        ``constraints``: None or callable g(x: array_like) -> sequence_like
+            constraints function g whos values should become <= 0 in each
+            component. The return value of g is passed as ``constraints_values``
+            to ``tell``.
 
         ``return self``, that is, the `OOOptimizer` instance.
 
@@ -181,6 +186,24 @@ class OOOptimizer(object):
         >>> cma.s.Mh.vequals_approximately(es.result[0], 7 * [1], 1e-5)
         True
 
+        For constrained optimization, we need to pass a callable that returns
+        the contraints values for a solution. This is equivalent to passing the
+        constraints values in an explicit ask-and-tell loop to ``tell``:
+
+        >>> import numpy as np
+        >>> def constraints(x): return [1 - x[0]]
+        >>> opts = {'seed': 14, 'verbose': -9, 'verb_log': 0}
+        >>> es = cma.CMAEvolutionStrategy([0.5, 0], 0.5, opts)
+        >>> _ = es.optimize(cma.ff.sphere, iterations=4, constraints=constraints)
+        >>> es_reference = cma.CMAEvolutionStrategy([0.5, 0], 0.5, opts)
+        >>> for _ in range(4):
+        ...     X = es_reference.ask()
+        ...     es_reference.tell(X, [cma.ff.sphere(x) for x in X],
+        ...                       constraints_values=[constraints(x) for x in X])
+        >>> np.testing.assert_allclose(es.mean, es_reference.mean)  # since NumPy 1.5.0 2010
+        >>> assert es.result.best_feasible['x'][0] >= 1
+
+        Details: the call to ``constraints`` is currently never parallelized.
     """
         if kwargs:
             message = "ignoring unkown argument%s %s in OOOptimizer.optimize" % (
@@ -207,7 +230,10 @@ class OOOptimizer(object):
                 # fitvals = [objective_fct(x, *args) for x in X]
                 fitvals = eval_all(X, args=args)
                 cevals += len(fitvals)
-                self.tell(X, fitvals)  # all the work is done here
+                if constraints is None:    # here, tell doesn't need to understand
+                    self.tell(X, fitvals)  # the constraints_values keyword
+                else:
+                    self.tell(X, fitvals, constraints_values=[constraints(x) for x in X])
                 for f in callback:
                     f(self)
                 self.disp(verb_disp)  # None invokes default, was: disp does nothing if not overwritten

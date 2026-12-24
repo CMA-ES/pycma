@@ -2096,7 +2096,12 @@ class CMAEvolutionStrategy(interfaces.OOOptimizer):
                     xmean = self.mean
                 xpheno = self.gp.pheno(xmean, copy=True,
                                        into_bounds=self.boundary_handler.repair)
-                grad_at_mean = _rm_fixed(gradf(xpheno, *args))
+                gradient = np.asarray(gradf(xpheno, *args))
+                if gradient.shape != (len(xpheno),):
+                    raise ValueError(
+                        "CMAEvolutionStrategy.ask: argument gradf must return a gradient "
+                        "with shape {0}, got {1}".format((len(xpheno),), gradient.shape))
+                grad_at_mean = _rm_fixed(gradient)
                 # lift gradient into geno-space
                 if not self.gp.isidentity or (self.boundary_handler is not None
                         and self.boundary_handler.has_bounds()):
@@ -2132,10 +2137,6 @@ class CMAEvolutionStrategy(interfaces.OOOptimizer):
                         "\n  see `cma.fitness_transformations.FixVariables`."
                         + _we.deliver_warning.message(),
                         category=_we.NeverTestedWarning)
-                if len(grad_at_mean) != self.N:
-                    warnings.warn("gradient dimension={0}!={1}=genotype dimension."  # noqa: UP030, UP032
-                                  "This will lead to an exception soon."
-                                  .format(len(grad_at_mean), self.N))
                 v = self.sm.D * np.dot(self.sm.B.T, self.sigma_vec * grad_at_mean)
                 # newton_direction = sv * B * D * D * B^T * sv * gradient = sv * B * D * v
                 # v = D^-1 * B^T * sv^-1 * newton_direction = D * B^T * sv * gradient
@@ -3759,20 +3760,19 @@ class CMAEvolutionStrategy(interfaces.OOOptimizer):
         """
         if fbestever is None:
             fbestever = self.best.f
+        self._display_termination(number_of_restarts, time_str)
+        self._display_result(fbestever)
+        return self.result
 
+    def _display_termination(self, number_of_restarts, time_str):
         # print like "termination on {'tolfun': 1e-11} after 1 restart"
         print('termination on {0}{1}{2}'.format(self.stop(),
                   ' ({0})'.format(time_str) if time_str else '',
                   ' after {0} restart{1}'.format(
                         number_of_restarts, 's' if number_of_restarts > 1 else '')
                     if number_of_restarts > 0 else ''))
-        # was:
-        # s = (' after %i restart' + ('s' if number_of_runs > 1 else '')) \
-        #     % number_of_runs if number_of_runs else ''
-        # for k, v in self.stop().items():
-        #     print('termination on %s=%s%s' % (k, str(v), s +
-        #           (' (%s)' % time_str if time_str else '')))
 
+    def _display_result(self, fbestever):
         print('final/bestever f-value = %e %e after %d/%d evaluations' % (
             self.best.last.f, fbestever, self.countevals, self.best.evals))
         if self.N < 9:
@@ -3783,7 +3783,6 @@ class CMAEvolutionStrategy(interfaces.OOOptimizer):
         else:
             print('incumbent solution: %s ...]' % (str(self.to_phenotype(self.mean, into_bounds=self.boundary_handler.repair)[:8])[:-1]))
             print('std deviations: %s ...]' % (str(self.stds[:8])[:-1]))
-        return self.result
 
     def _set_default_tolstagnation_zero(self):
         """set option `tolstagnation` to zero, if it has its default value"""
@@ -4981,7 +4980,9 @@ def fmin2(objective_function, x0, sigma0,
     ConstrainedFitnessAL)``. For the question of feasiblitity, see Section
     `Feasible Solution`_ below.
 
-    See also ``es.result`` and ``es.result_pretty()`` for detailed results.
+    With display enabled, each run prints its termination and the final run
+    prints the detailed result. See also ``es.result`` and
+    ``es.result_pretty()``.
 
 
     Calling Sequences
@@ -5693,19 +5694,20 @@ def fmin(objective_function, x0, sigma0, *posargs, **kwargs):
             es.all_best = _all_best
 
             # final message
-            if opts['verb_disp']:
-                es.result_pretty(irun, time.asctime(time.localtime()),
-                                 _all_best[0].f)
+            if opts['verb_disp'] > 0:
+                fbestever = _all_best[0].f
+                es._display_termination(irun, time.asctime(time.localtime()))
+                # Preserve the stop check performed by result_pretty's result access.
+                es.result
 
             irun += 1
-
-            # if irun > fmin_opts['restarts'] or 'ftarget' in es.stop() \
-            # if irun > restarts or 'ftarget' in es.stop() \
             if (irun - runs_with_small > fmin_opts['restarts']['maxrestarts']
                     or es.countevals >= fmin_opts['restarts']['maxfevals']
                     or 'ftarget' in es.stop()
                     or 'maxfevals' in es.stop(check=False)
                     or 'callback' in es.stop(check=False)):
+                if opts['verb_disp'] > 0:
+                    es._display_result(fbestever)
                 break
             opts['verb_append'] = es.countevals
             opts['popsize'] = fmin_opts['incpopsize'] * es.sp.popsize  # TODO: use rather options?
