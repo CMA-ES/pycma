@@ -46,6 +46,28 @@ CMA-ES algorithm that includes the handling of
 
 * [API Documentation](http://cma-es.github.io/apidocs-pycma)
 
+* [JANUS](cma/janus.py) guides candidate selection for continuous objectives.
+  For scalar fitness, pass `callback=JANUS().inject` to `cma.fmin2` or call
+  `janus.inject(es)` after each `es.tell`. For nonlinear least squares,
+  use `search = JANUS(es)` with signed residual vectors. To evaluate a population
+  in one call, pass a matrix to `search.tell(X, residuals)` with one row
+  per point in `X`. The [curve-fitting example](cma/janus.py) uses
+  `es.stop()` and `es.countevals` to respect a target and an evaluation budget.
+
+  <details>
+  <summary>Watch CMA-ES and JANUS fit an exponential decay</summary>
+
+  ![CMA-ES and JANUS samples converge on the true amplitude and decay rate alongside a plot of median best loss.](notebooks/pics/janus.gif)
+
+  Both panels follow seed 1 at the same zoom. The curves show the median
+  best loss over 20 seeds. The shaded region marks the first 10 evaluations,
+  before JANUS starts injecting candidates. The residual fit can propose
+  a step in the sampled directions even with fewer observations than parameters.
+  Run `python -m tools.janus_visualizer` from the checkout with Matplotlib
+  and Pillow installed to [reproduce the animation](tools/janus_visualizer.py).
+
+  </details>
+
 * [Hints for how to use this (kind of) optimization module in practice](http://cma-es.github.io/cmaes_sourcecode_page.html#practical)
 
 * [FAQs and HowTos (under development)](https://github.com/CMA-ES/pycma/issues?q=is:issue+label:FAQ).
