@@ -3790,6 +3790,19 @@ class CMAEvolutionStrategy(interfaces.OOOptimizer):
         if self.opts.is_default('tolstagnation'):
             self.opts['tolstagnation'] = 0
 
+    def _set_options_for_callbacks(self, callbacks):
+        """set default `tolstagnation` to zero when a callback is a method
+        of a `ConstrainedFitnessAL` instance, like ``cfun.update``"""
+        if any(isinstance(getattr(c, '__self__', None),
+                          _constraints_handler.ConstrainedFitnessAL)
+               for c in callbacks):
+            self._set_default_tolstagnation_zero()
+
+    def _prepare_callback_list(self, callback):  # used in `optimize`
+        callbacks = super(CMAEvolutionStrategy, self)._prepare_callback_list(callback)
+        self._set_options_for_callbacks(callbacks)
+        return callbacks
+
     def _tear_up_constraints_handling(self):
         """assign `augmented_lagrangian` and `best_feasible` attributes"""
         self._set_default_tolstagnation_zero()
@@ -5524,6 +5537,7 @@ def fmin(objective_function, x0, sigma0, *posargs, **kwargs):
                                    [es.f0], 1)
                     es.countevals += 1
             es.objective_function = objective_function  # only for the record
+            es._set_options_for_callbacks(callback)
             es.parallel_objective = parallel_objective
 
             opts = es.opts  # processed options, unambiguous

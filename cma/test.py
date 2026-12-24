@@ -167,6 +167,23 @@ def test_tolstagnation_default_with_constraints():
     >>> es_opt = cma.CMAEvolutionStrategy([2, 2], 0.5, {'maxiter': 1, 'verbose': -9})
     >>> _ = es_opt.optimize(cfun, callback=cfun.update)
     >>> assert es_opt.opts['tolstagnation'] == 0, es_opt.opts['tolstagnation']
+    >>> _, es_cb = cma.fmin2(cfun, [2, 2], 0.5, {'maxiter': 1, 'verbose': -9},
+    ...                      callback=cfun.update)
+    >>> assert es_cb.opts['tolstagnation'] == 0, es_cb.opts['tolstagnation']
+    >>> _, es_con2 = cma.fmin_con2(cma.ff.sphere, [2, 2], 0.5, constraints=cons,
+    ...     options=cma.CMAOptions({'maxiter': 1, 'verbose': -9}))
+    >>> assert es_con2.opts['tolstagnation'] == 0, es_con2.opts['tolstagnation']
+
+    `ConstrainedFitnessAL.update` does not depend on the type of the
+    optimizer, `ask` from the `OOOptimizer` interface is sufficient:
+
+    >>> class Optimizer:
+    ...     def ask(self, number=None, **kwargs):
+    ...         return [[2, 2]]
+    >>> cfun_any = cma.ConstrainedFitnessAL(cma.ff.sphere, cons, logging=False)
+    >>> _ = [cfun_any(x) for x in ([0, 0], [2, 2], [3, 1])]
+    >>> cfun_any.update(Optimizer())
+    >>> assert cfun_any.count_updates == 1
     >>> es_tell = cma.CMAEvolutionStrategy([2, 2], 0.5, {'verbose': -9})
     >>> X = es_tell.ask()
     >>> es_tell.tell2(X, [cma.ff.sphere(x) for x in X], [cons(x) for x in X])
