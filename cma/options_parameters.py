@@ -803,18 +803,18 @@ class CMAOptions(dict):
         # transform integer indices to genotype
         popped = []  # just for the record
         self['_pheno_integer_variables'] = list(self['integer_variables'])
-        for i in reversed(range(dimension)):
-            if i in self['fixed_variables']:
+        for i in sorted(self['fixed_variables'], reverse=True):
+            if i in self['integer_variables']:
                 self['integer_variables'].remove(i)
                 self['_pheno_integer_variables'].remove(i)
                 if 1 < 3:  # just for catching errors
                     popped.append(i)
                     if i in self['integer_variables']:
                         raise ValueError("index {0} appeared more than once in `'integer_variables'` option".format(i))
-                # reduce integer variable indices > i by one
-                for j, idx in enumerate(self['integer_variables']):
-                    if idx > i:
-                        self['integer_variables'][j] -= 1
+            # reduce integer variable indices > i by one
+            for j, idx in enumerate(self['integer_variables']):
+                if idx > i:
+                    self['integer_variables'][j] -= 1
         if self['verbose'] >= 0:
             _warnings.warn("Handling integer variables when some variables are fixed."
                         "\n  This code is poorly tested and may fail for negative indices."
