@@ -4691,7 +4691,7 @@ class _CMAStopDict(dict):
             # non-user defined, method specific
             # noeffectaxis (CEC: 0.1sigma), noeffectcoord (CEC:0.2sigma), conditioncov
             idx = (es.mean == es.mean + 0.2 * sigma_x_sigma_vec_x_sqrtdC).nonzero()[0]
-            self._addstop('noeffectcoord', any(idx), [int(i) for i in idx])
+            self._addstop('noeffectcoord', len(idx) > 0, [int(i) for i in idx])
 #                         any([es.mean[i] == es.mean[i] + 0.2 * es.sigma *
 #                                                         (es.sigma_vec if np.isscalar(es.sigma_vec) else es.sigma_vec[i]) *
 #                                                         sqrt(es.dC[i])
