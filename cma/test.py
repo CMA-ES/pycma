@@ -91,6 +91,33 @@ def feed_for_resume_doctest():
 
     """
 
+def test_noeffectcoord_first_coordinate():
+    """`noeffectcoord` must trigger when only coordinate 0 stalls (incl. 1D).
+
+    >>> from cma.test import test_noeffectcoord_first_coordinate
+    >>> test_noeffectcoord_first_coordinate()
+
+    """
+    import cma
+    import numpy as np
+
+    opts = {'verbose': -9, 'tolx': 0, 'tolfun': 0, 'tolfunhist': 0, 'seed': 42}
+    # 3D with only coordinate 0 stalled
+    x0 = [1e16, 0.0, 0.0]
+    es = cma.CMAEvolutionStrategy(x0, 0.1, opts)
+    X = es.ask()
+    es.tell(X, [float(np.sum((x - x0) ** 2)) for x in X])
+    stop = es.stop(check_in_same_iteration=True)
+    assert 'noeffectcoord' in stop and stop['noeffectcoord'] == [0], stop
+
+    # 1D stalled
+    es1 = cma.CMAEvolutionStrategy([1.0], 1e-18, opts)
+    X1 = es1.ask()
+    es1.tell(X1, [float((x[0] - 1.0) ** 2) for x in X1])
+    stop1 = es1.stop(check_in_same_iteration=True)
+    assert 'noeffectcoord' in stop1 and stop1['noeffectcoord'] == [0], stop1
+
+
 def test_logger_restart_annotations():
     """Variable labels fit the subplot and use the full restart history.
 
