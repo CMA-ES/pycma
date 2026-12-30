@@ -203,7 +203,14 @@ class FitnessFunctions(object):  # TODO: this class is not necessary anymore? Bu
     def spherewithoneconstraint(self, x):
         return np.dot(x, x) if x[0] > 1 else np.nan
     def elliwithoneconstraint(self, x, idx=(-1,)):
-        return self.ellirot(x) if all(array(x)[idx] > 1) else np.nan
+        """rotated ellipsoid, `np.nan` if not all ``x[idx] > 1``
+
+        >>> import cma, numpy as np
+        >>> assert cma.ff.elliwithoneconstraint([0, 2]) == cma.ff.ellirot([0, 2])
+        >>> assert np.isnan(cma.ff.elliwithoneconstraint([2, 0]))
+
+        """
+        return self.ellirot(x) if np.all(array(x)[list(idx)] > 1) else np.nan
 
     def spherewithnconstraints(self, x):
         return np.dot(x, x) if all(array(x) > 1) else np.nan
@@ -401,16 +408,23 @@ class FitnessFunctions(object):  # TODO: this class is not necessary anymore? Bu
             ei[i] = 0
         return grad
     def elliconstraint(self, x, cfac=1e8, tough=True, cond=1e6):
-        """ellipsoid test objective function with "constraints" """
+        """ellipsoid test objective function with "constraints"
+
+        >>> import cma, numpy as np
+        >>> x = np.array([-1.0, 0.0])  # feasible, and on the boundary
+        >>> assert cma.ff.elliconstraint(x) == cma.ff.elli(x[::-1])
+        >>> assert cma.ff.elliconstraint(x + 1) > 1e8  # infeasible
+
+        """
         N = len(x)
         f = np.dot(logspace(N, cond), x[-1::-1]**2)
         cvals = (x[0] + 1,
                  x[0] + 1 + 100 * x[1],
                  x[0] + 1 - 100 * x[1])
         if tough:
-            f += cfac * sum(max(0, c) for c in cvals)
+            f += cfac * sum([max(0, c) for c in cvals])
         else:
-            f += cfac * sum(max(0, c + 1e-3)**2 for c in cvals)
+            f += cfac * sum([max(0, c + 1e-3)**2 for c in cvals])
         return f
     def rosen(self, x, alpha=1e2, exponent=2):
         """Rosenbrock test objective function, x0=0"""
@@ -606,9 +620,17 @@ class FitnessFunctions(object):  # TODO: this class is not necessary anymore? Bu
         return np.sum(x[:n1]**2 + 2 * x[1:]**2 - 0.3 * np.cos(pi3 * x[:n1])
                       - 0.4 * np.cos(pi4 * x[1:])) + n1 * 0.7
     def branin(self, x):
-        # in [0,15]**2
+        """Branin function in [0, 15]**2, with the optimal value zero.
+
+        The first variable is shifted by 5, from the usual [-5, 10].
+
+        >>> import cma, numpy as np
+        >>> for x in ([5 - np.pi, 12.275], [5 + np.pi, 2.275], [5 + 3 * np.pi, 2.475]):
+        ...     assert abs(cma.ff.branin(x)) < 1e-6
+
+        """
         y = x[1]
-        x = x[0] + 5
+        x = x[0] - 5
         return (y - 5.1 * x**2 / 4 / np.pi**2 + 5 * x / np.pi - 6)**2 + 10 * (1 - 1 / 8 / np.pi) * np.cos(x) + 10 - 0.397887357729738160000
     def goldsteinprice(self, x):
         x1 = x[0]
@@ -690,10 +712,17 @@ class FitnessFunctions(object):  # TODO: this class is not necessary anymore? Bu
         f += rho * sum((x[1:] - 2 * x[:-1]**2 + 1)**2)
         return f
     def powel_singular(self, x):
+        """Powell singular function plus one, optimum in all-zeros.
+
+        >>> import cma
+        >>> assert cma.ff.powel_singular([0, 0, 0, 0]) == 1
+        >>> assert cma.ff.powel_singular([3, -1, 0, 1]) == 216  # the usual x0
+
+        """
         # ((8 * np.sin(7 * (x[i] - 0.9)**2)**2 ) + (6 * np.sin()))
-        res = np.sum((x[i - 1] + 10 * x[i])**2 + 5 * (x[i + 1] - x[i + 2])**2 +
-                     (x[i] - 2 * x[i + 1])**4 + 10 * (x[i - 1] - x[i + 2])**4
-                     for i in range(1, len(x) - 2))
+        res = np.sum([(x[i - 1] + 10 * x[i])**2 + 5 * (x[i + 1] - x[i + 2])**2 +
+                      (x[i] - 2 * x[i + 1])**4 + 10 * (x[i - 1] - x[i + 2])**4
+                      for i in range(1, len(x) - 2)])
         return 1 + res
     def styblinski_tang(self, x):
         """in [-5, 5]
