@@ -1737,7 +1737,8 @@ class CMAEvolutionStrategy(interfaces.OOOptimizer):
 
         self.logger = CMADataLogger(opts['verb_filenameprefix'],
                                     modulo=opts['verb_log'],
-                                    expensive_modulo=opts['verb_log_expensive']).register(self)
+                                    expensive_modulo=opts['verb_log_expensive']
+                                    ).register(self, append=opts['verb_append'])
 
         self._stopdict = _CMAStopDict()
         '''attribute for stopping criteria in function stop'''

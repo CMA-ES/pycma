@@ -91,6 +91,28 @@ def feed_for_resume_doctest():
 
     """
 
+def verb_append_doctest():
+    """Option ``verb_append`` keeps the data logged by an earlier run.
+
+    >>> import os, tempfile
+    >>> import cma
+    >>> with tempfile.TemporaryDirectory() as folder:
+    ...     evals = 0
+    ...     for restart in range(2):
+    ...         es = cma.CMAEvolutionStrategy(3 * [1], 1,
+    ...                 {'verb_append': evals, 'maxiter': 5, 'seed': 1, 'verbose': -3,
+    ...                  'verb_filenameprefix': os.path.join(folder, 'run')})
+    ...         while not es.stop():
+    ...             X = es.ask()
+    ...             es.tell(X, [cma.ff.sphere(x) for x in X])
+    ...             es.logger.add()
+    ...         evals = es.countevals
+    ...     data = es.logger.load()
+    >>> assert [int(i) for i in data.f[:, 0]] == 2 * [1, 2, 3, 4, 5]
+    >>> assert data.f[-1, 1] == es.countevals == 10 * es.popsize
+
+    """
+
 def test_logger_restart_annotations():
     """Variable labels fit the subplot and use the full restart history.
 
