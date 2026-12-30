@@ -623,12 +623,19 @@ class FitnessFunctions(object):  # TODO: this class is not necessary anymore? Bu
         """a rather benign multimodal function.
 
         xopt == ones, fopt == 0.0
+
+        >>> import numpy as np
+        >>> import cma
+        >>> f = 1 + 10 * np.sin(1)**2 + 0.25**2 * 2  # w == [0, 1.25]
+        >>> assert np.isclose(cma.ff.levy([-3, 2]), f), cma.ff.levy([-3, 2])
+
+        see https://www.sfu.ca/~ssurjano/levy.html
         """
         w = 1 + (np.asarray(x) - 1) / 4
         del x
         f = np.sin(np.pi * w[0])**2
         f += (w[-1] - 1)**2 * (1 + np.sin(2 * np.pi * w[-1])**2)
-        w = w[1:-1]
+        w = w[:-1]
         return f + sum((w - 1)**2 * (1 + 10 * np.sin(np.pi * w + 1)**2))
     def absplussin(self, x):
         """multimodal function with the global optimum at x_i = -1.152740846"""
