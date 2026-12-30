@@ -497,6 +497,27 @@ def various_doctests():
     ...                               'fixed_variables':{1:0}})
     >>> assert es.opts['integer_variables'] == [1, 3], es.opts['integer_variables']
     >>> assert es.opts['_pheno_integer_variables'] == [2, 4], es.opts['_pheno_integer_variables']
+    >>> def integer_and_fixed(integer_variables, fixed_variables, **opts):
+    ...     opts.update(verbose=-9, seed=1, integer_variables=integer_variables,
+    ...                 fixed_variables=fixed_variables)
+    ...     with warnings.catch_warnings():
+    ...         warnings.simplefilter("ignore", category=UserWarning)
+    ...         warnings.simplefilter("ignore", category=DeprecationWarning)
+    ...         return cma.CMA([0, 1, 20, 1], 5, opts)
+    >>> for ints, fixed, geno, pheno in [
+    ...         [[1, 2], {0: 7.5}, [0, 1], [1, 2]],  # fixed variable is not an integer
+    ...         [[0, 3], {3: 7.5}, [0], [0]],  # last variable is fixed
+    ...         [[0, 2], {1: 7.5, 3: 0.5}, [0, 1], [0, 2]]]:
+    ...     es = integer_and_fixed(ints, fixed)
+    ...     assert es.opts['integer_variables'] == geno, (ints, fixed, es.opts['integer_variables'])
+    ...     assert es.opts['_pheno_integer_variables'] == pheno, (ints, fixed)
+    ...     for x in es.ask():
+    ...         assert all(x[i] == val for i, val in fixed.items()), (ints, fixed, x)
+    ...         assert all(x[i] == np.round(x[i]) for i in pheno), (ints, fixed, x)
+    >>> es = integer_and_fixed([1, 2], {0: 0},  # each variable has its own bounds
+    ...                        bounds=[[-1000, -5, -100, -100], [1000, 5, 100, 100]])
+    >>> es = es.optimize(lambda x: sum((np.asarray(x) - [0, 3, 50, 7])**2))
+    >>> assert np.allclose(es.result.xbest, [0, 3, 50, 7], atol=1e-3), es.result.xbest
     >>> # TODO: do more testing here or in the class
 
     >>> es = cma.CMA(3 * [-1], 2.21, {'integer_variables': [0, 2], 'verbose':-9})
