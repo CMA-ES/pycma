@@ -741,12 +741,13 @@ class CMAAdaptSigmaTPA(CMAAdaptSigmaBase):
         '''the state/summation variable'''
         self.delta = 1
         '''all sigma changes multiplied'''
-    def initialize(self, N=None, opts=None, popsize=None, reset=False, **kwargs):
+    def initialize(self, N=None, opts=None, popsize=None, reset=False,
+                   es=None, **kwargs):
         """late initialization based on `CMAEvolutionStrategy`.
 
-        Argument `N` is either the dimension (for backward compatibility) or a
-        `CMAEvolutionStrategy` instance. `opts` and `popsize` are ignored in the
-        latter case.
+        Pass a `CMAEvolutionStrategy` as the first argument or with `es=...`.
+        For backward compatibility, `N` can also be the dimension. `opts` and
+        `popsize` are only used with dimension-based initialization.
 
         Argument `opts` is equivalent with ``N.opts``, used for
         `'TPA_dampfac'`, verbosity behavior and hacking (very versatile).
@@ -761,6 +762,10 @@ class CMAAdaptSigmaTPA(CMAAdaptSigmaBase):
         >>> es = cma.CMAEvolutionStrategy(2 * [1], 1, {'verbose':-9,
         ...               'AdaptSigma': cma.sigma_adaptation.CMAAdaptSigmaTPA})
         >>> assert 4.85888 < es.adapt_sigma.sp.damp < 4.85889, es.adapt_sigma.sp.__dict__
+        >>> adapter = cma.sigma_adaptation.CMAAdaptSigmaTPA(es.N)
+        >>> _ = adapter.initialize(es=es)
+        >>> assert adapter.dimension == es.N
+        >>> assert adapter.sp.damp == es.adapt_sigma.sp.damp
         >>> es.adapt_sigma.sp.damp = 1.234
         >>> _ = es.adapt_sigma.initialize(es)
         >>> assert es.adapt_sigma.sp.damp == 1.234, es.adapt_sigma.sp.__dict__
@@ -776,11 +781,15 @@ class CMAAdaptSigmaTPA(CMAAdaptSigmaBase):
         >>> assert es.adapt_sigma.sp.damp == 1.234, es.adapt_sigma.sp.__dict__
 
         """
+        if N is not None and es is not None:
+            raise TypeError("N and es cannot both be supplied")
         if self.initialized is True and not reset:
             return self
 
-        if hasattr(N, 'N'):  # kinda type test
-            self.initialize_settings(N, reset)
+        if es is None and hasattr(N, 'N'):
+            es = N
+        if es is not None:
+            self.initialize_settings(es, reset)
         else:
             if N is not None:
                 self.dimension = N
