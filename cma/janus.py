@@ -34,6 +34,14 @@ residuals give no information, leaving all slots to the strategy.
 >>> assert covariance[0, 0] < covariance[1, 1] and np.isclose(np.trace(covariance), 1)
 >>> assert _fit(X, np.ones_like(X), 1.) == (None, None)
 
+With automatic damping, converting the same errors from meters to
+millimeters preserves both the step and the exploration covariance.
+
+>>> errors = X * [4, 1] - [3, 0] + 0.2 * X**2
+>>> a, L = _fit(X, errors, None)
+>>> b, R = _fit(X, 1000 * errors, None)
+>>> assert np.allclose(a, b) and np.allclose(np.dot(L, L.T), np.dot(R, R.T))
+
 Before the points span the parameter space, refine only in sampled
 directions. Keep all remaining population slots for native sampling.
 
@@ -153,9 +161,17 @@ def _fit(points, residuals, damping):
     proposal = np.dot(weights, points) - np.dot(coeff * s[:rank], vt[:rank])
     if rank < points.shape[1]:
         return proposal, None
-    jac = np.dot(response.T / s, vt) * magnitude
+    jac = np.dot(response.T / s, vt)
+    if damping is not None:
+        jac *= magnitude
     values, axes = np.linalg.eigh(np.dot(jac.T, jac))
-    weights = 1.0 / (np.maximum(values, 0.0) + damping)
+    values = np.maximum(values, 0.0)
+    if damping is None:
+        # Relative damping keeps the sampling shape independent of residual units.
+        unexplained = dr - np.dot(u, response)
+        ratio = np.sum(unexplained**2) / np.sum(dr**2)
+        damping = max(1e-6, ratio) * values.mean()
+    weights = 1.0 / (values + damping)
     return proposal, axes * np.sqrt(weights / weights.sum())
 
 
@@ -257,20 +273,22 @@ class JANUS(object):
     A residual fit uses the last `window` observations (default max(80,
     4 * popsize)) to propose a least-squares step on the affine hull of the
     samples. Once the samples span the parameter space, up to a `fraction`
-    of the population explores using the fitted inverse curvature. Positive
-    `damping` regularizes this covariance. Set `fraction` to zero to turn
+    of the population explores using the fitted inverse curvature. The
+    default damping scales with the unexplained residual variation and
+    mean curvature. A positive number fixes the damping in the original
+    residual units. Set `fraction` to zero to turn
     off guided exploration. By default, refit every generation for residuals
     and every fourth generation for scalar values. Set `interval` to override.
     """
 
-    def __init__(self, es=None, window=None, interval=None, fraction=0.4, damping=1.0):
+    def __init__(self, es=None, window=None, interval=None, fraction=0.4, damping=None):
         if window is not None and (not isinstance(window, int) or window < 1):
             raise ValueError("window must be a positive integer")
         if interval is not None and (not isinstance(interval, int) or interval < 1):
             raise ValueError("interval must be a positive integer")
         if not 0 <= fraction <= 1:
             raise ValueError("fraction must be between zero and one")
-        if not np.isfinite(damping) or damping <= 0:
+        if damping is not None and (not np.isfinite(damping) or damping <= 0):
             raise ValueError("damping must be finite and positive")
         self._window = window
         self._fraction = fraction
