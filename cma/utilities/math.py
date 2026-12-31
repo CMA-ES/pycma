@@ -68,11 +68,30 @@ def randhss_mixin(n, dim, norm_=_sqrt_len,
     return arv
 
 def to_correlation_matrix(c):
-    """change C in place into a correlation matrix, AKA whitening"""
-    for i in range(c.shape[0]):
-        fac = c[i, i]**0.5
-        c[:, i] /= fac
-        c[i, :] /= fac
+    """Normalize C in place and return its symmetrized correlation matrix.
+
+    >>> import numpy as np
+    >>> from cma.utilities.math import to_correlation_matrix
+    >>> c = np.array([[4., 3.], [3., 9.]])
+    >>> result = to_correlation_matrix(c)
+    >>> np.allclose(result, [[1., 0.5], [0.5, 1.]])
+    True
+    >>> np.allclose(c, result)
+    True
+
+    Copy the diagonal before modifying C: ``np.diag`` can return a view.
+
+    >>> c = np.array([[4., 6.], [0., 9.]])
+    >>> result = to_correlation_matrix(c)
+    >>> np.allclose(c, [[1., 1.], [0., 1.]])
+    True
+    >>> np.allclose(result, [[1., 0.5], [0.5, 1.]])
+    True
+
+    """
+    std = np.sqrt(np.diag(c))
+    c /= std[:, None]
+    c /= std[None, :]
     c = (c + c.T) / 2.0
     assert np.allclose(np.diag(c), 1)
     return c
