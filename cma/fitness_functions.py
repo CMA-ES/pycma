@@ -140,17 +140,17 @@ class FitnessFunctions(object):  # TODO: this class is not necessary anymore? Bu
 
         when the subspace changes with each evaluation.
         
-        `same_subspace` determines for how many evaluations the subspace remains
-        the same, `True` means always. The call ``subspace_sphere('new
+        A positive integer `same_subspace` keeps the selected coordinates for
+        that many evaluations. `False` redraws them on each evaluation and
+        `True` keeps them until the input or subspace dimension changes or
+        a redraw is requested. The call ``subspace_sphere('new
         subspace')`` resets the subspace such that a callback to `fmin2` like::
 
-            fun = func_tools.partial(cma.ff.subspace_sphere, same_subspace=True)
+            fun = functools.partial(cma.ff.subspace_sphere, same_subspace=True)
             mod = 1
             cma.fmin2(..., callback=lambda es: (es.countiter % mod) or fun('new subspace'))
 
         would reset the subspace every ``mod`` iterations.
-
-        Caveat: the `same_subspace` parameter has not been thoroughly tested.
 
         >>> import functools, cma
         >>> fun = functools.partial(cma.ff.subspace_sphere, same_subspace=True)
@@ -165,25 +165,36 @@ class FitnessFunctions(object):  # TODO: this class is not necessary anymore? Bu
         >>> fun('new subspace')
         >>> assert perm is not cma.ff._subspace_sphere_permutation
 
+        Both scheduled and explicit changes sample from all coordinates.
+
+        >>> from unittest.mock import patch
+        >>> f = cma.fitness_functions.FitnessFunctions().subspace_sphere
+        >>> with patch('numpy.random.permutation', side_effect=lambda n: list(reversed(range(n)))) as draw:
+        ...     assert f([1, 2, 3, 4], same_subspace=2) == 25
+        ...     assert f([1, 2, 3, 4], same_subspace=2) == 25 and draw.call_count == 1
+        ...     assert f([1, 2, 3, 4], same_subspace=2) == 25 and draw.call_count == 2
+        ...     f('new subspace')
+        ...     assert f([1, 2, 3, 4], same_subspace=True) == 25
+        ...     assert f([1, 2], same_subspace=True) == 4
+
         """
-        # here we could use an init function, that is this would
-        # preferably be a class
-        if not hasattr(self, '_subspace_sphere_count'):
+        reset = utils.is_str(x) and x.startswith('new')
+        shape = getattr(self, '_subspace_sphere_shape', None)
+        if reset:
+            if shape is None:
+                return
+            n, m = shape
+        else:
+            n = len(x)
+            m = max(1, int(visible_ratio * n))
+        if reset or shape != (n, m) or (
+                same_subspace is not True and self._subspace_sphere_count >= max(1, same_subspace)):
+            self._subspace_sphere_permutation = np.random.permutation(n)[:m]
+            self._subspace_sphere_shape = (n, m)
             self._subspace_sphere_count = 0
-            self._subspace_sphere_changed_count = -np.inf
-        if utils.is_str(x) and x.startswith('new'):
-            self._subspace_sphere_permutation = np.random.permutation(
-                len(self._subspace_sphere_permutation))
-            self._subspace_sphere_changed_count = self._subspace_sphere_count
+        if reset:
             return
         self._subspace_sphere_count += 1
-        if not hasattr(self, '_subspace_sphere_permutation') or (
-            same_subspace is not True and (
-                self._subspace_sphere_changed_count < 
-                    same_subspace + self._subspace_sphere_count)):
-            m = max((1, int(visible_ratio * len(x))))
-            self._subspace_sphere_permutation = np.random.permutation(len(x))[:m]
-            self._subspace_sphere_changed_count = self._subspace_sphere_count
         x = np.asarray(x)[self._subspace_sphere_permutation]
         return float(np.dot(x, x))
     def pnorm(self, x, p=0.5):
